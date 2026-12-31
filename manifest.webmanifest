@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "Kitchen Stock",
+  "short_name": "Kitchen Stock",
+  "description": "Kitchen inventory with portions, storage locations and dated snapshots.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#E4E9EA",
+  "theme_color": "#1B2A2F",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
