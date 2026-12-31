@@ -63,7 +63,7 @@ input[type=checkbox],input[type=radio]{width:20px;height:20px;accent-color:var(-
 .group h2{font:600 1.5rem/1.1 var(--head);display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
 .group h2 span{font:400 .9375rem Barlow,sans-serif;color:var(--soft)}
 .rows{background:var(--paper);border-top:3px solid var(--ink)}
-.row{display:grid;grid-template-columns:minmax(0,1fr) 164px 208px 160px;gap:14px;align-items:center;padding:8px 14px 8px 0;border-bottom:1px solid var(--steel-2);border-left:6px solid var(--c,#9AA8AD);padding-left:12px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 164px 208px 172px;gap:14px;align-items:center;padding:8px 14px 8px 0;border-bottom:1px solid var(--steel-2);border-left:6px solid var(--c,#9AA8AD);padding-left:12px}
 .name{background:none;border:0;text-align:left;padding:4px 0;min-height:44px;overflow-wrap:anywhere}
 .name b{font-weight:600;font-size:1.0625rem;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px}
 .name:hover b{text-decoration-color:currentColor}
@@ -78,6 +78,8 @@ input[type=checkbox],input[type=radio]{width:20px;height:20px;accent-color:var(-
 .por small{font-size:.875rem;color:var(--soft)}
 .tag{display:inline-block;font-weight:600;font-size:.9375rem;padding:4px 8px;border-radius:3px}
 .tag.pend{background:var(--warn-bg);color:var(--warn)}.tag.miss{background:var(--bad-bg);color:var(--bad)}
+.lite{background:none;border:0;padding:0;min-height:44px;color:var(--tape);font-size:.9375rem;text-decoration:underline;text-underline-offset:3px;text-align:left}
+.por .tag + .lite{display:block;min-height:32px}
 .empty{background:var(--paper);margin-top:20px;padding:36px 24px;border-top:3px solid var(--ink)}
 .empty h2,.panel h2{font:600 1.625rem/1.1 var(--head);margin-bottom:8px}
 .empty p{max-width:56ch;margin-bottom:18px}
@@ -91,7 +93,6 @@ input[type=checkbox],input[type=radio]{width:20px;height:20px;accent-color:var(-
 .lst li{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--steel-2)}
 .lst .n{font-size:.875rem;color:var(--soft);white-space:nowrap;min-width:54px;text-align:right}
 .lst input[type=color]{width:44px;height:44px;padding:4px;border:1px solid #8C9BA0;border-radius:4px;background:#fff;flex:none}
-.lst .ck{display:flex;gap:6px;align-items:center;font-size:.875rem;line-height:1.1;flex:none;width:92px}
 .add{display:flex;gap:8px;margin-top:12px}
 .modes{display:grid;gap:4px;margin:4px 0 16px;border:0;padding:0}
 .modes legend{font-weight:600;margin-bottom:4px;padding:0}
@@ -120,12 +121,25 @@ dialog form{display:flex;flex-direction:column;max-height:calc(min(94dvh,900px) 
 .pair{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,1fr);gap:6px}
 .pair.two{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
 .neg{min-height:44px;border:1px solid #8C9BA0;border-radius:4px;background:var(--steel);font-weight:600}
+.f .need{display:flex;gap:10px;align-items:center;min-height:44px;margin:4px 0 0;color:var(--ink);font-size:1rem;cursor:pointer}
 .hint{font-size:.875rem;color:var(--soft);margin-top:4px}
 .calc{background:var(--steel);padding:12px 14px}
 .err{color:var(--bad);font-weight:600}
 .foot{display:flex;gap:10px;padding:14px 20px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--steel-2)}
 .foot .rm{margin-right:auto}
 
+label.name{display:flex;gap:12px;align-items:center;cursor:pointer}
+label.name b{display:block}label.name:hover b{text-decoration-color:transparent}
+.picking .lite{display:none}
+.row:has([data-act=pick]:checked){background:var(--tape-2)}
+#bar{position:fixed;left:0;right:0;bottom:0;background:var(--ink);color:#fff;padding:12px 0 calc(12px + env(safe-area-inset-bottom));z-index:6}
+#bar .wrap{display:flex;gap:10px 20px;align-items:center;justify-content:space-between}
+#bar p span{color:#C9D3D6}#bar .btn:not(.light){color:var(--ink)}#bar .acts{flex:none}
+#bar :focus-visible{outline-color:#fff}
+.picking #toast{bottom:calc(84px + env(safe-area-inset-bottom))}.picking .addb{visibility:hidden}
+.f label.opt{display:flex;gap:12px;align-items:center;min-height:52px;padding:6px 12px;margin:0 0 6px;border:1px solid #8C9BA0;border-radius:4px;color:var(--ink);font-size:1rem;cursor:pointer}
+.opt b{font-weight:600;display:block}.opt .hint{display:block;margin:0}
+.f label.opt:has(:checked){background:var(--tape-2);border-color:var(--tape)}.f label.opt:has(:disabled){background:var(--steel);cursor:default}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom));background:var(--ink);color:#fff;padding:8px 8px 8px 16px;display:flex;gap:14px;align-items:center;border-radius:4px;z-index:9;width:max-content;max-width:calc(100% - 24px)}
 #toast button{background:#fff;color:var(--ink);border:0;border-radius:3px;min-height:40px;padding:0 14px;font-weight:600}
 
@@ -141,6 +155,9 @@ dialog form{display:flex;flex-direction:column;max-height:calc(min(94dvh,900px) 
   .por b{display:inline}
   nav button{flex:auto;padding:0 8px;white-space:nowrap}
   dialog{margin:auto 0 0;max-width:100%}
+  #bar .wrap{display:block}#bar p{margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #bar .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}#bar .btn{padding:0 8px}
+  .picking main.wrap{padding-bottom:190px}.picking #toast{bottom:calc(166px + env(safe-area-inset-bottom))}
 }
 @media (max-width:440px){.body{gap:14px 10px;padding:18px 14px 8px}.body .wide{grid-column:1/-1}}
 </style>
@@ -173,6 +190,7 @@ dialog form{display:flex;flex-direction:column;max-height:calc(min(94dvh,900px) 
   <section id="v-snap" hidden></section>
   <section id="v-setup" hidden></section>
 </main>
+<div id="bar" role="region" aria-label="Selected items" hidden></div>
 <dialog id="dlg" aria-labelledby="dlgt"></dialog>
 <div id="toast" role="status" hidden></div>
 
@@ -221,24 +239,29 @@ const FRESH = () => ({
   locations: ['Freezer', 'Walk-in', 'Dry store'],
   menu: [],
   states: [
-    { name: 'Raw', portioned: false, color: '#C8372D' },
-    { name: 'Processed', portioned: false, color: '#2C7D4C' },
-    { name: 'Semi-finished', portioned: true, color: '#E0A21B' },
-    { name: 'Cooked', portioned: true, color: '#7A4B2A' }]
+    { name: 'Raw', color: '#C8372D' },
+    { name: 'Processed', color: '#2C7D4C' },
+    { name: 'Semi-finished', color: '#E0A21B' },
+    { name: 'Cooked', color: '#7A4B2A' }]
 });
 let db = FRESH(), saveFailed = false;
-function load() { try { const s = localStorage.getItem(KEY); if (s) db = Object.assign(FRESH(), JSON.parse(s)); } catch (e) { saveFailed = true; } }
+/* The tag used to belong to the state. Carry it over to each item once. */
+function migrate(d) {
+  for (const it of d.items) it.needs ??= !!d.states.find(s => s.name === it.state)?.portioned;
+  for (const s of d.states) delete s.portioned;
+  return d;
+}
+function load() { try { const s = localStorage.getItem(KEY); if (s) db = migrate(Object.assign(FRESH(), JSON.parse(s))); } catch (e) { saveFailed = true; } }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); saveFailed = false; }
   catch (e) { if (!saveFailed) toast('This browser is not saving data. Export a CSV before you close it.'); saveFailed = true; }
 }
 const stateOf = (name, states = db.states) => states.find(s => s.name === name);
 
-/* Portion rule: needed but not set = 0. Not needed and not set = null, and ignored everywhere. */
-function normalise(it, states = db.states) {
-  const needs = !!stateOf(it.state, states)?.portioned;
-  if (it.portion == null && needs) it.portion = 0;
-  if (it.portion === 0 && !needs) it.portion = null;
+/* Portion rule: tagged and not set = 0. Not tagged and not set = null, and ignored everywhere. */
+function normalise(it) {
+  if (it.portion == null && it.needs) it.portion = 0;
+  if (it.portion === 0 && !it.needs) it.portion = null;
   return it;
 }
 const isPending = it => it.qty < 0 || it.portion < 0 || it.yieldVal < 0;
@@ -270,6 +293,7 @@ function toast(msg, undo) {
 }
 
 /* ---------- stock view ---------- */
+let picking = false; const picked = new Set();
 let view = 'stock', flag = '', imp = null, impError = '', swReady = false, installEvt = null, exportDate = '';
 const opts = (list, cur, blank) => (blank != null ? `<option value="">${esc(blank)}</option>` : '') +
   (cur && !list.includes(cur) ? [...list, cur] : list).map(o => `<option ${o === cur ? 'selected' : ''}>${esc(o)}</option>`).join('');
@@ -277,8 +301,8 @@ const opts = (list, cur, blank) => (blank != null ? `<option value="">${esc(blan
 function porHTML(it) {
   const p = portions(it);
   if (p.kind === 'pending') return '<span class="tag pend">Pending</span>';
-  if (p.kind === 'missing') return '<span class="tag miss">Portion size needed</span>';
-  if (p.kind === 'none') return '';
+  if (p.kind === 'missing') return '<span class="tag miss">Portion size needed</span><button class="lite" data-act="tag" aria-label="Remove portion size tag from ${esc(it.name)}">Remove tag</button>';
+  if (p.kind === 'none') return `<button class="lite" data-act="tag" aria-label="Tag ${esc(it.name)} for a portion size">Tag for portion size</button>`;
   const each = `<small>${it.portion} ${esc(it.portionUnit)} each</small>`;
   return p.kind === 'units' ? `<span class="tag miss">Units don't match</span>${each}` : `<b>${plural(p.n, 'portion')}</b>${each}`;
 }
@@ -286,7 +310,7 @@ function rowHTML(it, g) {
   const s = stateOf(it.state), by = $('#group').value;
   const meta = [by !== 'section' && it.section, by !== 'location' && it.location, by !== 'menu' && it.menu.length && 'For ' + it.menu.join(', ')].filter(Boolean);
   return `<li class="row" data-id="${it.id}" style="--c:${esc(s?.color || '#9AA8AD')}">
-    <button class="name" data-act="edit" data-fk="${esc(g + it.id)}n"><b>${esc(it.name)}</b><span class="meta">${meta.map(m => `<span>${esc(m)}</span>`).join('')}</span></button>
+    ${picking ? `<label class="name"><input type="checkbox" data-act="pick" ${picked.has(it.id) ? 'checked' : ''}><span>` : `<button class="name" data-act="edit" data-fk="${esc(g + it.id)}n">`}<b>${esc(it.name)}</b><span class="meta">${meta.map(m => `<span>${esc(m)}</span>`).join('')}</span>${picking ? '</span></label>' : '</button>'}
     <select class="field st" data-act="state" data-fk="${esc(g + it.id)}s" aria-label="State of ${esc(it.name)}">${opts(db.states.map(x => x.name), it.state, 'No state')}</select>
     <div class="qty"><button data-act="dec" aria-label="One less ${esc(it.name)}">−</button>
       <input inputmode="decimal" data-act="qty" value="${it.qty}" aria-label="Quantity of ${esc(it.name)}"><span>${esc(it.unit)}</span>
@@ -297,10 +321,11 @@ function renderFlags() {
   const pend = db.items.filter(isPending).length, miss = db.items.filter(i => portions(i).kind === 'missing').length;
   if ((flag === 'pending' && !pend) || (flag === 'missing' && !miss)) flag = '';
   const b = (k, n, cls, t) => n ? `<button class="flag ${cls}" data-act="flag" data-k="${k}" data-fk="flag${k}" aria-pressed="${flag === k}">${n} ${t}</button>` : '';
-  $('#flags').innerHTML = b('pending', pend, 'pend', 'pending') + b('missing', miss, 'miss', miss === 1 ? 'needs a portion size' : 'need a portion size');
+  $('#flags').innerHTML = b('pending', pend, 'pend', 'pending') + b('missing', miss, 'miss', miss === 1 ? 'needs a portion size' : 'need a portion size') +
+    (db.items.length ? (picking ? '<button class="btn" data-act="all" data-fk="all">Select all shown</button>' : '<button class="btn" data-act="picking" data-fk="picking">Select items</button>') : '');
 }
 function renderStock() {
-  renderFlags();
+  renderFlags(); renderBar();
   const fs = $('#fstate'), cur = fs.value;
   fs.innerHTML = '<option value="">All states</option>' + db.states.map(s => `<option ${s.name === cur ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
   if (!db.items.length) {
@@ -321,6 +346,73 @@ function renderStock() {
     return m.length ? `<div class="group"><h2>${esc(g || none)}<span>${plural(m.length, 'item')}</span></h2><ul class="rows">${m.map(i => rowHTML(i, g)).join('')}</ul></div>` : '';
   }).join('');
 }
+/* Select mode: ticks survive searching and filtering, so the two entries can be far apart. */
+function renderBar() {
+  for (const id of picked) if (!db.items.some(i => i.id === id)) picked.delete(id);
+  if (!db.items.length) picking = false;
+  const on = picking && view === 'stock', n = picked.size, bar = $('#bar');
+  document.body.classList.toggle('picking', on); bar.hidden = !on; if (!on) return;
+  const names = db.items.filter(i => picked.has(i.id)).map(i => i.name);
+  bar.innerHTML = `<div class="wrap"><p><b>${n} selected</b> <span>${n ? esc(names.slice(0, 3).join('; ')) + (n > 3 ? ` and ${n - 3} more` : '') : 'Tick items. You can search between ticks.'}</span></p>
+    <div class="acts"><button class="btn" data-act="tagall" ${n ? '' : 'disabled'}>Needs portion size</button><button class="btn" data-act="untagall" ${n ? '' : 'disabled'}>Remove tag</button>
+    <button class="btn" data-act="join" ${n === 2 ? '' : 'disabled'}>Merge two</button><button class="btn light" data-act="done">Done</button></div></div>`;
+}
+function tagPicked(on) {
+  const items = db.items.filter(i => picked.has(i.id) && !!i.needs !== on);
+  if (!items.length) return toast(on ? 'Those items are already tagged.' : 'None of those items are tagged.');
+  const ids = new Set(items.map(i => i.id)); picked.clear();
+  change(on ? `${plural(ids.size, 'item')} tagged as needing a portion size` : `Tag removed from ${plural(ids.size, 'item')}`, () => db.items.forEach(i => { if (ids.has(i.id)) { i.needs = on; i.updated = Date.now(); normalise(i); } }));
+}
+
+/* ---------- merge two entries ---------- */
+/* how: add | keep (the kept entry's stock) | other (the removed entry's stock). Returns null when units can't be added. */
+function joined(keep, other, how) {
+  let src = how === 'other' ? other : keep, qty = src.qty;
+  if (how === 'add') {
+    if (!other.qty) qty = keep.qty;
+    else if (!keep.qty) { src = other; qty = other.qty; }
+    else { const q = convert(other.qty, other.unit, keep.unit); if (q == null) return null; qty = round(keep.qty + q); }
+  }
+  const alt = src === keep ? other : keep, it = clone(keep);
+  Object.assign(it, { qty, unit: src.unit, updated: Date.now(), needs: !!(keep.needs || other.needs) });
+  for (const k of ['state', 'section', 'location']) it[k] = keep[k] || other[k];
+  it.menu = [...new Set([...keep.menu, ...other.menu])];
+  // A yield like "4.5 kg per batch" only makes sense with the unit it was written for.
+  const y = [src, alt].find(e => e.yieldVal != null && (e.yieldUnit === '%' || low(e.unit) === low(it.unit)));
+  it.yieldVal = y ? y.yieldVal : null; it.yieldUnit = y ? y.yieldUnit : '%';
+  const p = keep.portion ? keep : other.portion ? other : keep; it.portion = p.portion; it.portionUnit = p.portionUnit;
+  return normalise(it);
+}
+function openJoin() {
+  const two = db.items.filter(i => picked.has(i.id)).map(clone); if (two.length !== 2) return;
+  const d = $('#dlg'), about = i => [i.state, i.section, i.location].filter(Boolean).join(', ') || 'No state, section or location';
+  let k = 0, how = 'add';
+  const draw = () => {
+    const keep = two[k], other = two[1 - k], sum = joined(keep, other, 'add'); if (!sum && how === 'add') how = 'keep';
+    const r = joined(keep, other, how), p = portions(r);
+    const radio = (name, val, on, t, sub, dis) => `<label class="opt"><input type="radio" name="${name}" value="${val}" data-fk="${name}${val}" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''}><span><b>${esc(t)}</b><span class="hint">${esc(sub)}</span></span></label>`;
+    const fk = document.activeElement?.dataset?.fk;
+    d.innerHTML = `<form method="dialog"><div class="body"><h2 class="full" id="dlgt">Merge two entries</h2>
+      <fieldset class="f full"><legend class="lab">Entry to keep</legend>${two.map((i, n) => radio('keep', n, n === k, i.name, `${amt(i.qty, i.unit)}. ${about(i)}`)).join('')}</fieldset>
+      <fieldset class="f full"><legend class="lab">Stock</legend>
+        ${radio('how', 'add', how === 'add', sum ? `Add together: ${amt(sum.qty, sum.unit)}` : 'Add together', sum ? `${amt(keep.qty, keep.unit)} plus ${amt(other.qty, other.unit)}` : `Can't add ${other.unit} to ${keep.unit}. Make the units match first.`, !sum)}
+        ${radio('how', 'keep', how === 'keep', `Use ${amt(keep.qty, keep.unit)}`, 'From the entry you keep')}
+        ${radio('how', 'other', how === 'other', `Use ${amt(other.qty, other.unit)}`, 'From the entry being removed')}</fieldset>
+      <div class="full calc"><b>${esc(r.name)}, ${esc(amt(r.qty, r.unit))}</b><br>${esc(about(r))}${r.menu.length ? `<br>For ${esc(r.menu.join(', '))}` : ''}${r.portion ? `<br>Portion size ${esc(amt(r.portion, r.portionUnit))}` : ''}${{ ok: `, ${plural(p.n, 'portion')}`, pending: '<br>Pending', missing: '<br>Portion size needed', units: '<br>Units don\'t match the portion size', none: '' }[p.kind]}</div>
+      <p class="full hint">The other entry is removed. Any details the kept entry is missing are filled in from it, and menu items are combined.</p></div>
+      <div class="foot"><button type="button" class="btn" id="j-cancel" style="margin-left:auto">Cancel</button><button class="btn go">Merge entries</button></div></form>`;
+    if (fk) $$('[data-fk]', d).find(e => e.dataset.fk === fk)?.focus();
+    $('#j-cancel').onclick = () => d.close();
+    $('form', d).onsubmit = e => {
+      e.preventDefault(); d.close(); picked.clear(); picking = false;
+      change(`Merged ${other.name} into ${keep.name}`, () => { db.items = db.items.filter(i => i.id !== other.id).map(i => i.id === keep.id ? r : i); });
+    };
+  };
+  d.onclick = null; d.oninput = null;
+  d.onchange = e => { if (e.target.name === 'keep') k = +e.target.value; if (e.target.name === 'how') how = e.target.value; draw(); };
+  draw(); d.showModal();
+}
+
 /* Updates rows in place so counting down a list never loses focus. */
 function patchRow(it) {
   $$('.row').filter(r => r.dataset.id === it.id).forEach(r => { $('[data-act=qty]', r).value = it.qty; $('.por', r).innerHTML = porHTML(it); });
@@ -331,7 +423,7 @@ function setQty(it, v) { it.qty = round(v); it.updated = Date.now(); save(); pat
 /* ---------- item form ---------- */
 function openForm(it) {
   const isNew = !it;
-  it = it ? clone(it) : { id: newId(), name: '', state: db.states[0]?.name || '', qty: 0, unit: 'kg', yieldVal: null, yieldUnit: '%', portion: null, portionUnit: 'g', section: '', location: '', menu: [] };
+  it = it ? clone(it) : { id: newId(), name: '', state: db.states[0]?.name || '', qty: 0, unit: 'kg', yieldVal: null, yieldUnit: '%', portion: null, needs: false, portionUnit: 'g', section: '', location: '', menu: [] };
   const pick = (id, label, list, cur, none) => `<div class="f"><label for="${id}">${label}</label><select class="field" id="${id}">${opts(list, cur, none)}<option value="__new">Add new…</option></select>
     <input class="field" id="${id}-new" hidden style="margin-top:6px" placeholder="New ${label.toLowerCase()}" aria-label="New ${label.toLowerCase()}"></div>`;
   const d = $('#dlg');
@@ -343,7 +435,7 @@ function openForm(it) {
     ${pick('i-loc', 'Location', db.locations, it.location, 'No location')}
     <div class="f wide"><label for="i-qty">Quantity</label><div class="pair"><button type="button" class="neg" data-neg="i-qty" aria-label="Make quantity negative or positive">+/−</button><input class="field" id="i-qty" inputmode="decimal" value="${it.qty}"><select class="field" id="i-unit" aria-label="Quantity unit">${opts(UNITS, it.unit)}</select></div></div>
     <div class="f wide"><label for="i-yield">Yield</label><div class="pair two"><input class="field" id="i-yield" inputmode="decimal" value="${it.yieldVal ?? ''}" placeholder="100"><select class="field" id="i-yunit" aria-label="Yield unit"></select></div></div>
-    <div class="f wide"><label for="i-por">Portion size</label><div class="pair"><button type="button" class="neg" data-neg="i-por" aria-label="Make portion size negative or positive">+/−</button><input class="field" id="i-por" inputmode="decimal" value="${it.portion ?? ''}"><select class="field" id="i-punit" aria-label="Portion unit">${opts(UNITS, it.portionUnit)}</select></div><p class="hint" id="i-hint"></p></div>
+    <div class="f wide"><label for="i-por">Portion size</label><div class="pair"><button type="button" class="neg" data-neg="i-por" aria-label="Make portion size negative or positive">+/−</button><input class="field" id="i-por" inputmode="decimal" value="${it.portion ?? ''}"><select class="field" id="i-punit" aria-label="Portion unit">${opts(UNITS, it.portionUnit)}</select></div><label class="need"><input type="checkbox" id="i-needs" ${it.needs ? 'checked' : ''}>Needs a portion size</label><p class="hint" id="i-hint"></p></div>
     <div class="f wide calc" id="i-calc" aria-live="polite"></div>
     <fieldset class="f full"><legend class="lab">Menu items</legend><div class="seg" style="margin-bottom:8px">${db.menu.map(m => `<label><input type="checkbox" name="mn" value="${esc(m)}" ${it.menu.includes(m) ? 'checked' : ''}>${esc(m)}</label>`).join('')}</div>
       <input class="field" id="i-menu" placeholder="Add a new menu item" aria-label="New menu item" autocomplete="off"></fieldset>
@@ -356,10 +448,10 @@ function openForm(it) {
     $('#i-yunit').value = cur;
   };
   yUnits();
-  const read = () => ({ ...it, name: v('i-name').trim(), state: $('[name=st]:checked', d)?.value || '', qty: num(v('i-qty')) ?? 0, unit: v('i-unit'), yieldVal: num(v('i-yield')), yieldUnit: v('i-yunit'), portion: num(v('i-por')), portionUnit: v('i-punit') });
+  const read = () => ({ ...it, name: v('i-name').trim(), state: $('[name=st]:checked', d)?.value || '', qty: num(v('i-qty')) ?? 0, unit: v('i-unit'), yieldVal: num(v('i-yield')), yieldUnit: v('i-yunit'), portion: num(v('i-por')), needs: $('#i-needs').checked, portionUnit: v('i-punit') });
   const sync = () => {
-    const r = read(), needs = stateOf(r.state)?.portioned;
-    $('#i-hint').textContent = needs ? 'Needed here. Left blank it saves as 0. Negative means pending.' : 'Optional here. Leave blank to ignore. Negative means pending.';
+    const r = read(), needs = r.needs;
+    $('#i-hint').textContent = needs ? 'Left blank it saves as 0 and is flagged. Negative means pending.' : 'Left blank it is ignored. Negative means pending.';
     const bad = [r.qty, r.yieldVal, r.portion].some(Number.isNaN), p = bad ? null : portions(normalise(r));
     $('#i-calc').innerHTML = bad ? 'Use numbers for quantity, yield and portion size.' : {
       ok: () => `<b>${plural(p.n, 'portion')}</b> of ${r.portion} ${esc(r.portionUnit)} from ${r.qty} ${esc(r.unit)}${r.yieldVal == null ? '' : r.yieldUnit === '%' ? ` at ${r.yieldVal}% yield` : `, ${r.yieldVal} ${esc(r.yieldUnit)} per ${esc(r.unit)}`}`,
@@ -406,7 +498,7 @@ function ensure(list, name) {
 const LISTS = {
   sections: { t: 'Sections', one: 'section', p: 'How you group stock, such as Meat or Pastry.', has: (i, n) => i.section === n, set: (i, a, b) => { if (i.section === a) i.section = b; } },
   locations: { t: 'Locations', one: 'location', p: 'Where stock is kept, such as Freezer or Walk-in.', has: (i, n) => i.location === n, set: (i, a, b) => { if (i.location === a) i.location = b; } },
-  states: { t: 'States', one: 'state', p: 'Tick “Needs portion” for states where every item must have a portion size.', has: (i, n) => i.state === n, set: (i, a, b) => { if (i.state === a) i.state = b; } },
+  states: { t: 'States', one: 'state', p: 'How far along an item is. The colour shows on its row in the stock list.', has: (i, n) => i.state === n, set: (i, a, b) => { if (i.state === a) i.state = b; } },
   menu: { t: 'Menu items', one: 'menu item', p: 'Dishes you can assign stock to.', has: (i, n) => i.menu.includes(n), set: (i, a, b) => { i.menu = i.menu.map(m => m === a ? b : m).filter(Boolean); } }
 };
 const nm = x => x.name ?? x;
@@ -416,7 +508,7 @@ function renderSetup() {
     const n = nm(x), c = db.items.filter(it => L.has(it, n)).length;
     return `<li data-i="${i}">${k === 'states' ? `<input type="color" data-act="color" value="${esc(x.color)}" aria-label="Colour for ${esc(n)}">` : ''}
       <input class="field" data-act="rename" data-fk="${k}${i}" value="${esc(n)}" aria-label="Rename ${esc(n)}">
-      ${k === 'states' ? `<label class="ck"><input type="checkbox" data-act="needs" data-fk="needs${i}" ${x.portioned ? 'checked' : ''}>Needs portion</label>` : `<span class="n">${plural(c, 'item')}</span>`}
+      <span class="n">${plural(c, 'item')}</span>
       <button class="btn rm" data-act="del" aria-label="Remove ${esc(n)}">Remove</button></li>`;
   }).join('')}</ul><form class="add"><input class="field" name="n" data-fk="add${k}" placeholder="New ${L.one}" aria-label="New ${L.one}" autocomplete="off"><button class="btn">Add</button></form></div>`).join('')}</div>
   <div class="panel"><h2>${alone ? 'Installed' : 'Install on this device'}</h2>
@@ -427,7 +519,7 @@ function renderSetup() {
 }
 
 /* ---------- CSV ---------- */
-const COLS = ['Snapshot date', 'ID', 'Item', 'State', 'Section', 'Location', 'Menu items', 'Quantity', 'Unit', 'Yield', 'Yield unit', 'Portion size', 'Portion unit', 'Portions', 'Status', 'Last updated'];
+const COLS = ['Snapshot date', 'ID', 'Item', 'State', 'Section', 'Location', 'Menu items', 'Quantity', 'Unit', 'Yield', 'Yield unit', 'Portion size', 'Portion unit', 'Needs portion size', 'Portions', 'Status', 'Last updated'];
 const safe = s => /^[=+\-@\t\r]/.test(s) ? "'" + s : s;          // stops Excel running a name as a formula
 const unsafe = s => /^'[=+\-@]/.test(s) ? s.slice(1) : s;
 const sorted = () => [...db.items].sort((a, b) => a.location.localeCompare(b.location) || a.section.localeCompare(b.section) || a.name.localeCompare(b.name));
@@ -435,7 +527,7 @@ function toCSV(date) {
   const cell = v => { const s = typeof v === 'number' ? String(v) : safe(String(v ?? '')); return /[",\r\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   return '\ufeff' + [COLS, ...sorted().map(i => {
     const p = portions(i), has = i.portion != null;
-    return [date, i.id, i.name, i.state, i.section, i.location, i.menu.join('; '), i.qty, i.unit, i.yieldVal, i.yieldVal == null ? '' : i.yieldUnit, i.portion, has ? i.portionUnit : '', p.kind === 'ok' ? p.n : p.kind === 'missing' ? 0 : '', STATUS[p.kind], stamp(i.updated)];
+    return [date, i.id, i.name, i.state, i.section, i.location, i.menu.join('; '), i.qty, i.unit, i.yieldVal, i.yieldVal == null ? '' : i.yieldUnit, i.portion, has ? i.portionUnit : '', i.needs ? 'Yes' : 'No', p.kind === 'ok' ? p.n : p.kind === 'missing' ? 0 : '', STATUS[p.kind], stamp(i.updated)];
   })].map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 function parseCSV(text) {
@@ -463,7 +555,7 @@ function readDate(s, fromName) {
   const y = +m[3] < 100 ? 2000 + +m[3] : +m[3], a = ok(y, +m[2], +m[1]), b = ok(y, +m[1], +m[2]);
   return b && b === fromName ? b : a || b;
 }
-const ALIAS = { date: ['snapshot date', 'date'], id: ['id'], name: ['item', 'name', 'item name'], state: ['state'], section: ['section'], location: ['location', 'storage'], menu: ['menu items', 'menu item', 'menu'], qty: ['quantity', 'qty'], unit: ['unit'], yieldVal: ['yield'], yieldUnit: ['yield unit'], portion: ['portion size', 'portion'], portionUnit: ['portion unit'] };
+const ALIAS = { date: ['snapshot date', 'date'], id: ['id'], name: ['item', 'name', 'item name'], state: ['state'], section: ['section'], location: ['location', 'storage'], menu: ['menu items', 'menu item', 'menu'], qty: ['quantity', 'qty'], unit: ['unit'], yieldVal: ['yield'], yieldUnit: ['yield unit'], portion: ['portion size', 'portion'], portionUnit: ['portion unit'], needs: ['needs portion size', 'needs portion'] };
 function readSnapshot(text, file) {
   if (text.startsWith('PK')) throw 'That is an Excel workbook. Import the CSV snapshot instead, or save the workbook as CSV first.';
   const { rows, delim } = parseCSV(text), head = (rows.shift() || []).map(low), at = {};
@@ -475,6 +567,8 @@ function readSnapshot(text, file) {
     const get = k => at[k] < 0 ? '' : unsafe((r[at[k]] ?? '').trim()), line = n + 2;
     const o = { line, id: get('id'), name: get('name'), state: get('state'), section: get('section'), location: get('location'), menu: get('menu').split(';').map(s => s.trim()).filter(Boolean), unit: get('unit'), yieldUnit: get('yieldUnit'), portionUnit: get('portionUnit') };
     for (const k of ['qty', 'yieldVal', 'portion']) o[k] = num(get(k), delim === ';');
+    // Yes or No wins. Without one, any portion size in the row, even 0, means it needs one; blank says nothing.
+    o.needs = /^(y|yes|true|1)$/i.test(get('needs')) ? true : /^(n|no|false|0)$/i.test(get('needs')) ? false : o.portion != null ? true : null;
     o.has = Object.fromEntries(Object.keys(at).map(k => [k, at[k] >= 0]));
     if (!o.name) return bad.push(`Row ${line} has no item name.`);
     for (const [k, l] of [['qty', 'quantity'], ['yieldVal', 'yield'], ['portion', 'portion size']]) if (Number.isNaN(o[k])) return bad.push(`Row ${line}, ${o.name}: ${l} “${get(k)}” is not a number.`);
@@ -492,7 +586,7 @@ function plan(im) {
   const next = clone(db), rows = im.days[im.date], out = [], skipped = [], used = new Set(), match = new Map();
   rows.forEach(r => {
     for (const s of [r.state]) if (s && !next.states.some(x => low(x.name) === low(s)))
-      next.states.push({ name: s, color: '#5E6E75', portioned: rows.some(x => low(x.state) === low(s) && x.portion != null) });
+      next.states.push({ name: s, color: '#5E6E75' });
   });
   const canonState = s => next.states.find(x => low(x.name) === low(s))?.name || '';
   rows.forEach(r => { const it = r.id && next.items.find(x => x.id === r.id); if (it && !used.has(it.id)) { used.add(it.id); match.set(r, it); } });
@@ -508,7 +602,7 @@ function plan(im) {
       mine = free[0]; if (mine) used.add(mine.id);
     }
     if (!mine && !r.id) { const k = [r.name, r.state, r.section, r.location].map(low).join('|'); if (seenNew.has(k)) { skipped.push(`Row ${r.line}, ${r.name}: appears twice in the file. The first row is used.`); continue; } seenNew.add(k); }
-    const it = mine ? clone(mine) : { id: r.id || newId(), name: r.name, state: '', qty: 0, unit: 'pcs', yieldVal: null, yieldUnit: '%', portion: null, portionUnit: 'g', section: '', location: '', menu: [] };
+    const it = mine ? clone(mine) : { id: r.id || newId(), name: r.name, state: '', qty: 0, unit: 'pcs', yieldVal: null, yieldUnit: '%', portion: null, needs: false, portionUnit: 'g', section: '', location: '', menu: [] };
     if (mine && im.mode === 'add') {
       const q = convert(r.qty || 0, r.unit || mine.unit, mine.unit);
       if (q == null) { skipped.push(`${r.name}: can't add ${r.unit} to ${mine.unit}.`); continue; }
@@ -521,8 +615,9 @@ function plan(im) {
       if (r.qty != null) it.qty = r.qty;
       if (r.unit) it.unit = UNITS.find(u => low(u) === low(r.unit)) || r.unit;
       if (r.has.yieldVal) { it.yieldVal = r.yieldVal; it.yieldUnit = r.yieldVal == null ? '%' : r.yieldUnit || '%'; }
+      if (r.needs != null) it.needs = r.needs;
       if (r.portion) { it.portion = r.portion; it.portionUnit = r.portionUnit || (mine ? it.portionUnit : it.unit); } // a blank or 0 never wipes a size you already have
-      normalise(it, next.states);
+      normalise(it);
     }
     const diff = mine ? describe(mine, it) : [];
     out.push({ r, it, mine, kind: !mine ? 'new' : diff.length ? 'changed' : 'same', diff });
@@ -534,7 +629,7 @@ const amt = (n, u) => n == null ? 'none' : u === '%' ? n + '%' : `${n} ${u}`;
 function describe(a, b) {
   const d = [], t = (l, x, y) => { if (x !== y) d.push(`${l} ${x || 'none'} to ${y || 'none'}`); };
   t('Quantity', amt(a.qty, a.unit), amt(b.qty, b.unit)); t('Name', a.name, b.name); t('State', a.state, b.state); t('Section', a.section, b.section); t('Location', a.location, b.location);
-  t('Yield', amt(a.yieldVal, a.yieldUnit), amt(b.yieldVal, b.yieldUnit)); t('Portion size', amt(a.portion, a.portionUnit), amt(b.portion, b.portionUnit)); t('Menu', a.menu.join(', '), b.menu.join(', '));
+  t('Yield', amt(a.yieldVal, a.yieldUnit), amt(b.yieldVal, b.yieldUnit)); t('Portion size', amt(a.portion, a.portionUnit), amt(b.portion, b.portionUnit)); t('Needs portion size', a.needs ? 'yes' : 'no', b.needs ? 'yes' : 'no'); t('Menu', a.menu.join(', '), b.menu.join(', '));
   return d;
 }
 function applyMerge() {
@@ -637,7 +732,7 @@ function render() {
   $$('nav button').forEach(b => b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   for (const v of ['stock', 'snap', 'setup']) $('#v-' + v).hidden = v !== view;
   ({ stock: renderStock, snap: renderSnap, setup: renderSetup })[view]();
-  $('#install').hidden = !installEvt;
+  $('#install').hidden = !installEvt; renderBar();
   if (fk) $$('[data-fk]').find(e => e.dataset.fk === fk)?.focus();
 }
 const itemOf = el => db.items.find(i => i.id === el.closest('[data-id]')?.dataset.id);
@@ -645,7 +740,11 @@ const ACT = {
   new: () => openForm(), edit: e => openForm(itemOf(e)),
   inc: e => { const i = itemOf(e); setQty(i, i.qty + 1); },
   dec: e => { const i = itemOf(e); if (i.qty > 0) setQty(i, Math.max(0, i.qty - 1)); },
+  tag: e => { const i = itemOf(e), g = e.closest('.row'); i.needs = !i.needs; i.updated = Date.now(); normalise(i); save(); if (flag) return render(); patchRow(i); $('[data-act=tag]', g)?.focus(); },
   flag: e => { flag = flag === e.dataset.k ? '' : e.dataset.k; render(); },
+  picking: () => { picking = true; render(); }, done: () => { picking = false; picked.clear(); render(); },
+  all: () => { $$('.row').forEach(r => picked.add(r.dataset.id)); render(); },
+  tagall: () => tagPicked(true), untagall: () => tagPicked(false), join: openJoin,
   clear: () => { $('#q').value = ''; $('#fstate').value = ''; flag = ''; render(); },
   sample: () => change('Loaded sample items', loadSample),
   csv: () => { const d = $('#xdate').value || ymd(); download(new Blob([toCSV(d)], { type: 'text/csv' }), `inventory-${d}.csv`); },
@@ -665,6 +764,7 @@ $('#install').onclick = ACT.install;
 $('#v-stock').addEventListener('change', e => {
   const a = e.target.dataset.act, it = a && itemOf(e.target);
   if (a === 'qty') { const n = num(e.target.value); if (Number.isNaN(n)) { toast('Quantity must be a number.'); patchRow(it); } else setQty(it, n ?? 0); }
+  else if (a === 'pick') { picked[e.target.checked ? 'add' : 'delete'](it.id); $$('.row').filter(r => r.dataset.id === it.id).forEach(r => $('[data-act=pick]', r).checked = e.target.checked); renderBar(); }
   else if (a === 'state') { const s = e.target.value; change(`${it.name} is now ${s ? s.toLowerCase() : 'without a state'}`, () => { it.state = s; it.updated = Date.now(); normalise(it); }); }
   else if (e.target.id !== 'q') render();
 });
@@ -683,7 +783,6 @@ $('#v-setup').addEventListener('change', e => {
   const a = e.target.dataset.act; if (!a) return;
   const k = e.target.closest('[data-list]').dataset.list, i = +e.target.closest('[data-i]').dataset.i, x = db[k][i];
   if (a === 'color') change('', () => x.color = e.target.value);
-  if (a === 'needs') change(e.target.checked ? `${x.name} items now need a portion size` : `${x.name} items no longer need a portion size`, () => { x.portioned = e.target.checked; db.items.forEach(it => normalise(it)); });
   if (a === 'rename') {
     const n = e.target.value.replace(/;/g, ',').trim(), old = nm(x);
     if (!n || n === old) return e.target.value = old;
@@ -695,7 +794,7 @@ $('#v-setup').addEventListener('submit', e => {
   e.preventDefault();
   const k = e.target.closest('[data-list]').dataset.list, n = e.target.n.value.replace(/;/g, ',').trim(); if (!n) return;
   if (db[k].some(y => low(nm(y)) === low(n))) return toast(`There is already a ${LISTS[k].one} called ${n}.`);
-  e.target.n.focus(); change(`Added ${n}`, () => db[k].push(k === 'states' ? { name: n, portioned: false, color: '#5E6E75' } : n));
+  e.target.n.focus(); change(`Added ${n}`, () => db[k].push(k === 'states' ? { name: n, color: '#5E6E75' } : n));
 });
 async function importFile(f) {
   impError = ''; imp = null;
@@ -709,7 +808,7 @@ async function importFile(f) {
 function loadSample() {
   const add = (name, state, qty, unit, section, location, menu, portion, portionUnit, yieldVal, yieldUnit) => db.items.push(normalise({
     id: newId(), name, state: stateOf(state) ? state : '', qty, unit, section: ensure(db.sections, section), location: ensure(db.locations, location), menu: menu.map(m => ensure(db.menu, m)),
-    portion: portion ?? null, portionUnit: portionUnit || 'g', yieldVal: yieldVal ?? null, yieldUnit: yieldUnit || '%', updated: Date.now() }));
+    portion: portion ?? null, needs: state === 'Semi-finished' || state === 'Cooked', portionUnit: portionUnit || 'g', yieldVal: yieldVal ?? null, yieldUnit: yieldUnit || '%', updated: Date.now() }));
   add('Chicken thigh', 'Raw', 12, 'kg', 'Meat', 'Freezer', ['Butter chicken']);
   add('Marinated chicken', 'Semi-finished', 6, 'kg', 'Meat', 'Walk-in', ['Butter chicken'], 180, 'g', 85);
   add('Makhani gravy', 'Cooked', 8, 'L', 'Sauces', 'Walk-in', ['Butter chicken', 'Paneer makhani'], 150, 'ml');

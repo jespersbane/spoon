@@ -23,11 +23,17 @@ Export a CSV regularly as a backup, and import it on another device to merge the
 
 | Portion size | What happens |
 | --- | --- |
-| Blank, state does not need one | Ignored |
-| Blank, state needs one | Saved as 0 and flagged |
+| Blank, item not tagged | Ignored |
+| Blank, item tagged "needs a portion size" | Saved as 0 and flagged |
 | Negative (or a negative quantity or yield) | Marked pending and left out of portion counts |
 
-Semi-finished and Cooked need a portion size to begin with. Change this per state in **Setup**.
+Tag items one by one, from the stock list or the item's form. Changing an item's state does not change its tag.
+
+To tag many items at once, press **Select items** in the stock list, tick them, then **Needs portion size**.
+
+## Merging two entries
+
+Press **Select items**, tick two entries (you can search between ticks), then **Merge two**. Choose which entry to keep, and whether to add the stock together or use one of the two amounts. **Undo** appears for a few seconds afterwards.
 
 ## Yield
 
