@@ -53,7 +53,7 @@ main.wrap{padding-top:18px;padding-bottom:120px}
 input[type=checkbox],input[type=radio]{width:20px;height:20px;accent-color:var(--tape);flex:none}
 
 /* stock */
-.tools{display:grid;grid-template-columns:1fr 170px 170px auto;gap:10px;align-items:end}
+.tools{display:grid;grid-template-columns:1fr 160px 160px auto auto;gap:10px;align-items:end}
 .tools label,.f label,.f .lab{display:block;font-size:.875rem;color:var(--soft);margin-bottom:3px}
 .flags{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
 .flag{min-height:40px;padding:0 12px;border-radius:4px;border:2px solid transparent;font-weight:600}
@@ -140,12 +140,29 @@ label.name b{display:block}label.name:hover b{text-decoration-color:transparent}
 .f label.opt{display:flex;gap:12px;align-items:center;min-height:52px;padding:6px 12px;margin:0 0 6px;border:1px solid #8C9BA0;border-radius:4px;color:var(--ink);font-size:1rem;cursor:pointer}
 .opt b{font-weight:600;display:block}.opt .hint{display:block;margin:0}
 .f label.opt:has(:checked){background:var(--tape-2);border-color:var(--tape)}.f label.opt:has(:disabled){background:var(--steel);cursor:default}
+#count{width:min(560px,100%);height:min(88dvh,760px)}
+#count[open]{display:flex;flex-direction:column}
+.ch{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px 0}
+.ch h2{font:600 1.625rem/1 var(--head)}
+#c-main{display:flex;flex-direction:column;flex:1;min-height:0;padding:12px 20px calc(16px + env(safe-area-inset-bottom))}
+#c-main form{display:grid;gap:14px;overflow:auto;padding:3px}
+#c-main h3{font-size:1.25rem;font-weight:600;line-height:1.25;overflow-wrap:anywhere}
+#c-q,#c-amt{min-height:52px;font-size:1.125rem}
+#c-list{overflow:auto;flex:1;margin-top:10px}
+#c-list h3{font-size:1rem}
+.hit{display:flex;gap:12px;align-items:center;width:100%;min-height:56px;padding:8px 4px;background:none;border:0;border-bottom:1px solid var(--steel-2);text-align:left}
+button.hit:hover{background:var(--tape-2)}.hit:focus-visible{outline-offset:-3px}
+.hit>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.hit b{font-weight:600}
+.hit small{display:block;font-size:.875rem;color:var(--soft)}
+.hit .q{text-align:right;flex:none;max-width:45%}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.two .btn{min-height:64px;padding:6px 10px;line-height:1.25}.two small{display:block;font-weight:400}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom));background:var(--ink);color:#fff;padding:8px 8px 8px 16px;display:flex;gap:14px;align-items:center;border-radius:4px;z-index:9;width:max-content;max-width:calc(100% - 24px)}
 #toast button{background:#fff;color:var(--ink);border:0;border-radius:3px;min-height:40px;padding:0 14px;font-weight:600}
 
 @media (max-width:760px){
   .tools{grid-template-columns:1fr 1fr}
-  .tools .s{grid-column:1/-1}
+  .tools .s,.tools .cnt{grid-column:1/-1}
   .tools .addb{position:fixed;right:16px;bottom:calc(18px + env(safe-area-inset-bottom));min-height:54px;padding:0 22px;box-shadow:0 0 0 4px var(--steel);z-index:5}
   #toast{bottom:calc(88px + env(safe-area-inset-bottom))}
   .row{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:8px 10px;padding:10px 12px}
@@ -155,6 +172,7 @@ label.name b{display:block}label.name:hover b{text-decoration-color:transparent}
   .por b{display:inline}
   nav button{flex:auto;padding:0 8px;white-space:nowrap}
   dialog{margin:auto 0 0;max-width:100%}
+  #count{margin:0;height:100dvh;max-height:100dvh}
   #bar .wrap{display:block}#bar p{margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #bar .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}#bar .btn{padding:0 8px}
   .picking main.wrap{padding-bottom:190px}.picking #toast{bottom:calc(166px + env(safe-area-inset-bottom))}
@@ -182,6 +200,7 @@ label.name b{display:block}label.name:hover b{text-decoration-color:transparent}
       <div><label for="group">Group by</label><select class="field" id="group">
         <option value="location">Location</option><option value="section">Section</option><option value="state">State</option><option value="menu">Menu item</option></select></div>
       <div><label for="fstate">Show</label><select class="field" id="fstate"></select></div>
+      <button class="btn cnt" data-act="count">Take stock</button>
       <button class="btn go addb" data-act="new">Add item</button>
     </div>
     <div class="flags" id="flags"></div>
@@ -192,6 +211,7 @@ label.name b{display:block}label.name:hover b{text-decoration-color:transparent}
 </main>
 <div id="bar" role="region" aria-label="Selected items" hidden></div>
 <dialog id="dlg" aria-labelledby="dlgt"></dialog>
+<dialog id="count" aria-labelledby="count-t"></dialog>
 <div id="toast" role="status" hidden></div>
 
 <script>
@@ -412,6 +432,96 @@ function openJoin() {
   d.onchange = e => { if (e.target.name === 'keep') k = +e.target.value; if (e.target.name === 'how') how = e.target.value; draw(); };
   draw(); d.showModal();
 }
+
+/* ---------- take stock: search, enter an amount, straight back to search ---------- */
+let counted = [], countItem = null, countQ = '', countMsg = '';   // counted: newest first, for this visit
+function openCount() { countItem = null; countQ = countMsg = ''; drawCount(); $('#count').showModal(); $('#c-q').focus(); }
+const where = i => [i.state, i.section, i.location].filter(Boolean).join(', ');
+function findItems(q) {
+  const words = low(q).split(/[\s,]+/).filter(Boolean), hay = i => low([i.name, i.section, i.location, i.state].join(' '));
+  const rank = i => low(i.name).startsWith(low(q)) ? 0 : words.every(w => low(i.name).includes(w)) ? 1 : 2;
+  return db.items.filter(i => words.every(w => hay(i).includes(w))).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || where(a).localeCompare(where(b)));
+}
+function drawCount() {
+  $('#count').innerHTML = `<div class="ch"><h2 id="count-t">Take stock</h2><button class="btn" data-c="close">Done</button></div><div id="c-main"></div>`;
+  countItem ? drawAmount() : drawSearch();
+}
+function drawSearch() {
+  $('#c-main').innerHTML = `<label class="hint" for="c-q" style="margin:0 0 8px">Find an item</label><input class="field" id="c-q" type="search" autocomplete="off" enterkeyhint="go" value="${esc(countQ)}"><div id="c-list"></div>`;
+  drawHits();
+}
+function drawHits() {
+  const q = countQ.trim(), done = new Set(counted.map(c => c.id));
+  if (!q) {
+    $('#c-list').innerHTML = (countMsg ? `<p class="note good" role="status">${esc(countMsg)}</p>` : '') + (counted.length
+      ? `<h3>Counted so far: ${plural(done.size, 'item')}</h3>${counted.map((c, n) => `<div class="hit"><span><b>${esc(c.name)}</b><small>${esc(c.what)}</small></span>${n ? '' : '<button class="btn" data-c="undo">Undo</button>'}</div>`).join('')}`
+      : '<p class="hint">Type part of a name, section or location.</p>');
+    return;
+  }
+  const hits = findItems(q), max = 40;
+  $('#c-list').innerHTML = hits.slice(0, max).map(i => `<button class="hit" data-c="pick" data-id="${esc(i.id)}"><span><b>${esc(i.name)}</b><small>${esc(where(i))}</small></span><span class="q"><b>${esc(amt(i.qty, i.unit))}</b>${done.has(i.id) ? '<small>Counted</small>' : ''}</span></button>`).join('') +
+    (hits.length > max ? `<p class="hint">${hits.length - max} more. Keep typing to narrow it down.</p>` : '') +
+    `${hits.length ? '' : '<p class="hint">No items match.</p>'}<button class="btn" style="margin-top:12px" data-c="create">Add “${esc(q)}” as a new item</button>`;
+}
+function drawAmount() {
+  const i = countItem, times = counted.filter(c => c.id === i.id).length;
+  $('#c-main').innerHTML = `<form novalidate><div><h3>${esc(i.name)}</h3><p class="hint">${esc(i.isNew ? 'New item' : where(i))}</p></div>
+    <p>In stock now: <b>${esc(amt(i.qty, i.unit))}</b>${times ? `, counted ${times === 1 ? 'once' : times + ' times'} already` : ''}</p>
+    <div class="f"><label for="c-amt">Amount</label><div class="pair"><button type="button" class="neg" data-c="neg" aria-label="Make amount negative or positive">+/−</button><input class="field" id="c-amt" inputmode="decimal" autocomplete="off" enterkeyhint="done"><select class="field" id="c-unit" aria-label="Unit">${opts(UNITS, i.unit)}</select></div></div>
+    <p class="hint" id="c-hint"></p><p class="err" id="c-err" role="alert" hidden></p>
+    <div class="two"><button class="btn go" id="c-add"></button><button type="button" class="btn" id="c-set" data-c="set"></button></div>
+    <button type="button" class="btn" data-c="back">Back to search</button></form>`;
+  syncAmount(); $('#c-amt').focus();
+}
+/* What each button would do. An item at 0 takes whatever unit you count in. */
+function countResult(how) {
+  const i = countItem, n = num($('#c-amt').value), unit = $('#c-unit').value;
+  if (n == null || Number.isNaN(n)) return { n };
+  if (how === 'set' || !i.qty) return { n, qty: n, unit };
+  const c = convert(n, unit, i.unit); return c == null ? { n, units: true } : { n, qty: round(i.qty + c), unit: i.unit };
+}
+function syncAmount() {
+  const a = countResult('add'), b = countResult('set'), u = $('#c-unit').value, clash = countItem.qty && convert(1, u, countItem.unit) == null;
+  $('#c-add').innerHTML = `Add to stock<small>${a.qty == null ? 'More of the same item' : 'Makes ' + esc(amt(a.qty, a.unit))}</small>`;
+  $('#c-set').innerHTML = `Set as total<small>${b.qty == null ? 'Replaces the old count' : 'Makes ' + esc(amt(b.qty, b.unit))}</small>`;
+  $('#c-add').disabled = !!clash;
+  $('#c-hint').textContent = clash ? `Can't add ${u} to ${countItem.unit}. Change the unit, or set the total in ${u}.` : a.qty < 0 || b.qty < 0 ? 'A total below zero is marked pending.' : '';
+  $('#c-err').hidden = true;
+}
+function saveCount(how) {
+  const r = countResult(how), i = countItem;
+  if (r.units) return;
+  if (r.qty == null || (how === 'add' && !r.n)) { const x = $('#c-err'); x.hidden = false; x.textContent = r.n == null || r.n === 0 ? 'Enter an amount to add.' : 'The amount must be a number.'; if (how === 'set' && r.n == null) x.textContent = 'Enter the total.'; return $('#c-amt').focus(); }
+  const unit = $('#c-unit').value, before = i.isNew ? null : clone(i);
+  let it;
+  change('', () => {
+    if (i.isNew) { it = clone(i); delete it.isNew; db.items.push(it); } else it = db.items.find(x => x.id === i.id);
+    if (it) { it.qty = r.qty; it.unit = r.unit; it.updated = Date.now(); normalise(it); }
+  });
+  if (it) {
+    const what = how === 'add' ? `${r.n < 0 ? 'Took off' : 'Added'} ${amt(Math.abs(r.n), unit)}, now ${amt(r.qty, r.unit)}` : `Set to ${amt(r.qty, r.unit)}`;
+    counted.unshift({ id: it.id, name: it.name, what, before }); countMsg = `${it.name}: ${what}`;
+  } else countMsg = `${i.name} is no longer in your stock.`;
+  countItem = null; countQ = ''; drawCount(); $('#c-q').focus();
+}
+const pickCount = id => { const i = db.items.find(x => x.id === id); if (i) { countItem = i; drawCount(); } };
+const COUNT = {
+  close: () => $('#count').close(),
+  pick: e => pickCount(e.dataset.id),
+  create: () => { const n = countQ.trim(); countItem = { id: newId(), isNew: true, name: n[0].toUpperCase() + n.slice(1), state: '', qty: 0, unit: 'kg', needs: false, yieldVal: null, yieldUnit: '%', portion: null, portionUnit: 'g', section: '', location: '', menu: [] }; drawCount(); },
+  neg: () => { const f = $('#c-amt'), n = f.value.trim(); f.value = n.startsWith('-') ? n.slice(1) : '-' + n; f.focus(); syncAmount(); },
+  set: () => saveCount('set'),
+  back: () => { countItem = null; countMsg = ''; drawCount(); $('#c-q').focus(); },
+  undo: () => {
+    const c = counted.shift();
+    change('', () => { if (!c.before) db.items = db.items.filter(x => x.id !== c.id); else { const it = db.items.find(x => x.id === c.id); if (it) { it.qty = c.before.qty; it.unit = c.before.unit; it.updated = c.before.updated; } } });
+    countMsg = `Undone: ${c.name}`; drawCount(); $('#c-q').focus();
+  }
+};
+$('#count').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) COUNT[b.dataset.c](b); });
+$('#count').addEventListener('input', e => { if (e.target.id === 'c-q') { countQ = e.target.value; countMsg = ''; drawHits(); $('#c-list').scrollTop = 0; } else syncAmount(); });
+$('#count').addEventListener('submit', e => { e.preventDefault(); if (!$('#c-add').disabled) saveCount('add'); });
+$('#count').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'c-q') { e.preventDefault(); $('#c-list [data-c=pick]')?.click(); } });
 
 /* Updates rows in place so counting down a list never loses focus. */
 function patchRow(it) {
@@ -742,6 +852,7 @@ const ACT = {
   dec: e => { const i = itemOf(e); if (i.qty > 0) setQty(i, Math.max(0, i.qty - 1)); },
   tag: e => { const i = itemOf(e), g = e.closest('.row'); i.needs = !i.needs; i.updated = Date.now(); normalise(i); save(); if (flag) return render(); patchRow(i); $('[data-act=tag]', g)?.focus(); },
   flag: e => { flag = flag === e.dataset.k ? '' : e.dataset.k; render(); },
+  count: openCount,
   picking: () => { picking = true; render(); }, done: () => { picking = false; picked.clear(); render(); },
   all: () => { $$('.row').forEach(r => picked.add(r.dataset.id)); render(); },
   tagall: () => tagPicked(true), untagall: () => tagPicked(false), join: openJoin,

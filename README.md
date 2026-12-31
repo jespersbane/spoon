@@ -19,6 +19,10 @@ An inventory app for kitchens. It installs from the browser, works offline, and 
 Stock is saved in the browser on each device. It is not uploaded, and it is not shared between devices.
 Export a CSV regularly as a backup, and import it on another device to merge the two.
 
+## Taking stock
+
+Press **Take stock**, search for an item, tap it and enter an amount. **Add to stock** adds to what is there; **Set as total** replaces it. You then go straight back to search. **Undo** reverses the latest entry, and can be pressed again for the one before.
+
 ## Rules for portion size
 
 | Portion size | What happens |
