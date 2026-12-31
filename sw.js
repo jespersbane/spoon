@@ -1,6 +1,6 @@
 // Opens instantly from the saved copy, then fetches the latest in the background.
 // After you upload a new version, it shows up the second time the app is opened.
-const CACHE = 'kitchen-stock-v2';
+const CACHE = 'kitchen-stock-v3';
 const FILES = ['./', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => e.waitUntil(
