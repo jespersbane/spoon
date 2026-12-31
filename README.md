@@ -19,9 +19,22 @@ An inventory app for kitchens. It installs from the browser, works offline, and 
 Stock is saved in the browser on each device. It is not uploaded, and it is not shared between devices.
 Export a CSV regularly as a backup, and import it on another device to merge the two.
 
+## The master list
+
+Each item is listed once. Under it are the places it is held in: a section, a location, a state and, if it comes in packs, a pack size. The item's total adds them all up, converting kg and g, or L and ml.
+
+Example: Milk, total 13 L
+- Dairy, Walk-in, 1 L packs: 6
+- Dairy, Walk-in, 500 ml packs: 10
+- Sauces, Walk-in, 1 L packs: 2
+
+Portion size, yield and menu items belong to the item, so they are set once.
+
+In the CSV, each place is one row. Rows with the same **Item ID** belong to the same item. For packs, fill in **Pack size** and **Pack unit**, and **Quantity** is the number of packs.
+
 ## Taking stock
 
-Press **Take stock**, search for an item, tap it and enter an amount. **Add to stock** adds to what is there; **Set as total** replaces it. You then go straight back to search. **Undo** reverses the latest entry, and can be pressed again for the one before.
+Press **Take stock**, search for an item, tap the place you are counting and enter an amount. Use **Count another place or pack size** if it isn't listed yet. **Add to stock** adds to what is there; **Set as total** replaces it. You then go straight back to search. **Undo** reverses the latest entry, and can be pressed again for the one before.
 
 ## Rules for portion size
 
@@ -35,9 +48,9 @@ Tag items one by one, from the stock list or the item's form. Changing an item's
 
 To tag many items at once, press **Select items** in the stock list, tick them, then **Needs portion size**.
 
-## Merging two entries
+## Merging two items
 
-Press **Select items**, tick two entries (you can search between ticks), then **Merge two**. Choose which entry to keep, and whether to add the stock together or use one of the two amounts. **Undo** appears for a few seconds afterwards.
+Press **Select items**, tick two items (you can search between ticks), then **Merge two**. Choose which item to keep, and whether to keep the stock of both or only one. If one is a pack, such as Milk 500 ml, enter its size and its count becomes packs. **Undo** appears for a few seconds afterwards.
 
 ## Yield
 

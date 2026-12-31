@@ -128,6 +128,13 @@ dialog form{display:flex;flex-direction:column;max-height:calc(min(94dvh,900px) 
 .foot{display:flex;gap:10px;padding:14px 20px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--steel-2)}
 .foot .rm{margin-right:auto}
 
+#count .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px 10px}#c-packs{align-self:center;font-weight:600;padding-left:6px}
+.places{color:var(--soft)}.tot{font-weight:600;text-align:right;padding-right:52px}
+.lot{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;border-left:6px solid var(--c);padding-left:12px}
+.where{overflow-wrap:anywhere}
+.lotbox{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 10px;padding:14px;margin-bottom:10px;background:var(--steel);align-items:end}
+.lotbox .neg{background:var(--paper)}.lotbox .u{align-self:center;font-weight:600;overflow-wrap:anywhere}
+.body h3{font-size:1.0625rem;font-weight:600;margin:0}#i-err{padding:10px 20px 0}
 label.name{display:flex;gap:12px;align-items:center;cursor:pointer}
 label.name b{display:block}label.name:hover b{text-decoration-color:transparent}
 .picking .lite{display:none}
@@ -167,6 +174,10 @@ button.hit:hover{background:var(--tape-2)}.hit:focus-visible{outline-offset:-3px
   #toast{bottom:calc(88px + env(safe-area-inset-bottom))}
   .row{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:8px 10px;padding:10px 12px}
   .name{grid-column:1/-1}.st{grid-row:2}.qty{grid-row:2}
+  .row:has(.lot){grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+  .qty .pk{display:none}.qty:has(.pk) input{text-align:center}
+  .places,.tot{grid-row:2}.tot{text-align:left;padding:0}
+  .lot{gap:6px 10px}.where{grid-column:1/-1}.lot .st,.lot .qty{grid-row:2}
   .por{grid-column:1/-1;display:flex;gap:10px;align-items:baseline}
   .por:empty{display:none}
   .por b{display:inline}
@@ -198,7 +209,7 @@ button.hit:hover{background:var(--tape-2)}.hit:focus-visible{outline-offset:-3px
     <div class="tools">
       <div class="s"><label for="q">Search</label><input class="field" id="q" type="search" placeholder="Item, menu item, section or location" autocomplete="off"></div>
       <div><label for="group">Group by</label><select class="field" id="group">
-        <option value="location">Location</option><option value="section">Section</option><option value="state">State</option><option value="menu">Menu item</option></select></div>
+        <option value="name">Master list</option><option value="location">Location</option><option value="section">Section</option><option value="state">State</option><option value="menu">Menu item</option></select></div>
       <div><label for="fstate">Show</label><select class="field" id="fstate"></select></div>
       <button class="btn cnt" data-act="count">Take stock</button>
       <button class="btn go addb" data-act="new">Add item</button>
@@ -251,8 +262,12 @@ function convert(n, from, to) {
   return x && y && x[0] === y[0] ? n * x[1] / y[1] : null;
 }
 
-/* ---------- data ---------- */
-const KEY = 'kitchen-stock-v1';
+/* ---------- data ----------
+   One item per product. Everything that varies by where or how it is held is a "lot":
+   item { id, name, unit, menu[], needs, portion, portionUnit, yieldVal, yieldUnit, updated, lots[] }
+   lot  { id, state, section, location, size, sizeUnit, qty }   size null = loose, qty in the item's unit
+                                                                size 500 ml = packs, qty is the number of packs */
+const KEY = 'kitchen-stock-v2', OLD_KEY = 'kitchen-stock-v1';
 const FRESH = () => ({
   items: [],
   sections: ['Meat', 'Fish', 'Vegetables', 'Dairy', 'Sauces', 'Dry goods'],
@@ -264,35 +279,77 @@ const FRESH = () => ({
     { name: 'Semi-finished', color: '#E0A21B' },
     { name: 'Cooked', color: '#7A4B2A' }]
 });
-let db = FRESH(), saveFailed = false;
-/* The tag used to belong to the state. Carry it over to each item once. */
+let db = FRESH(), saveFailed = false, combined = 0;
+const blankItem = o => ({ id: newId(), name: '', unit: 'kg', menu: [], needs: false, portion: null, portionUnit: 'g', yieldVal: null, yieldUnit: '%', updated: Date.now(), lots: [], ...o });
+const blankLot = o => ({ id: newId(), state: '', section: '', location: '', size: null, sizeUnit: '', qty: 0, ...o });
+
+/* The first version kept one entry per place. Fold entries with the same name into one item. */
 function migrate(d) {
-  for (const it of d.items) it.needs ??= !!d.states.find(s => s.name === it.state)?.portioned;
+  const out = [];
+  for (const e of d.items) {
+    const needs = e.needs ?? !!d.states.find(s => s.name === e.state)?.portioned;
+    const it = normalise(blankItem({ id: e.id, name: e.name, unit: e.unit, menu: e.menu, needs, portion: e.portion, portionUnit: e.portionUnit, yieldVal: e.yieldVal, yieldUnit: e.yieldUnit, updated: e.updated,
+      lots: [blankLot({ id: e.id, state: e.state, section: e.section, location: e.location, qty: e.qty })] }));
+    const i = out.findIndex(x => low(x.name) === low(it.name) && fits(x, it)), j = i < 0 ? null : absorb(out[i], it);
+    if (j) { out[i] = j; combined++; } else out.push(it);
+  }
   for (const s of d.states) delete s.portioned;
-  return d;
+  d.items = out; return d;
 }
-function load() { try { const s = localStorage.getItem(KEY); if (s) db = migrate(Object.assign(FRESH(), JSON.parse(s))); } catch (e) { saveFailed = true; } }
+/* Safe to fold together without asking? Not when it would change portion counts. */
+function fits(a, b) {
+  const states = i => i.lots.map(l => l.state), shared = states(a).some(s => states(b).includes(s)), wants = i => i.needs || i.portion != null;
+  if (wants(a) !== wants(b) && !shared) return false;
+  if (a.portion && b.portion && (a.portion !== b.portion || a.portionUnit !== b.portionUnit)) return false;
+  return a.yieldVal === b.yieldVal && a.yieldUnit === b.yieldUnit || !total(a) || !total(b);
+}
+function load() {
+  try {
+    const s = localStorage.getItem(KEY), old = s ? null : localStorage.getItem(OLD_KEY);
+    if (s) db = Object.assign(FRESH(), JSON.parse(s));
+    else if (old) { db = migrate(Object.assign(FRESH(), JSON.parse(old))); save(); }   // the old copy is left where it was
+  } catch (e) { saveFailed = true; }
+}
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); saveFailed = false; }
   catch (e) { if (!saveFailed) toast('This browser is not saving data. Export a CSV before you close it.'); saveFailed = true; }
 }
 const stateOf = (name, states = db.states) => states.find(s => s.name === name);
 
+/* ---------- lots ---------- */
+const lotQty = (it, l) => !l.qty ? 0 : l.size ? convert(l.qty * l.size, l.sizeUnit, it.unit) : l.qty;
+function total(it, lots = it.lots) { let t = 0; for (const l of lots) { const q = lotQty(it, l); if (q == null) return null; t += q; } return round(t); }
+const packText = l => l.size ? `${l.size} ${l.sizeUnit}` : '';
+const lotAmt = (it, l) => l.size ? `${l.qty} × ${packText(l)}` : amt(l.qty, it.unit);
+const totalText = (it, lots) => { const t = total(it, lots); return t == null ? 'Mixed units' : amt(t, it.unit); };
+const place = l => [l.state, l.section, l.location].filter(Boolean).join(', ');
+const sameSlot = (a, b) => ['state', 'section', 'location'].every(k => low(a[k]) === low(b[k])) && (a.size || 0) === (b.size || 0) && (!a.size || low(a.sizeUnit) === low(b.sizeUnit));
+function addLot(it, lot) { const hit = it.lots.find(l => sameSlot(l, lot)); if (hit) hit.qty = round(hit.qty + lot.qty); else it.lots.push(lot); return hit || lot; }
+/* Folds lots that ended up in the same slot, and drops an empty lot with no place once a real one exists. */
+function tidy(it, keepIds) {
+  const lots = it.lots; it.lots = []; lots.forEach(l => addLot(it, l));
+  it.lots = it.lots.filter(l => keepIds?.has(l.id) || l.qty || l.section || l.location || l.size || !it.lots.some(o => o !== l && (!l.state || o.state === l.state)));
+  if (!it.lots.length) it.lots.push(lots[0] || blankLot());
+  return it;
+}
+/* An item with nothing counted and no pack sizes can still change its unit freely. */
+const unitFree = (it, except) => it.lots.every(l => l === except || (!l.qty && !l.size));
+
 /* Portion rule: tagged and not set = 0. Not tagged and not set = null, and ignored everywhere. */
 function normalise(it) {
+  it.needs = !!it.needs;
   if (it.portion == null && it.needs) it.portion = 0;
   if (it.portion === 0 && !it.needs) it.portion = null;
   return it;
 }
-const isPending = it => it.qty < 0 || it.portion < 0 || it.yieldVal < 0;
-/* kind: pending | none | missing | units | ok */
-function portions(it) {
-  if (isPending(it)) return { kind: 'pending' };
+/* kind: pending | none | missing | units | ok. Pass some of the lots to count just those. */
+function portions(it, lots = it.lots) {
+  if (it.portion < 0 || it.yieldVal < 0 || lots.some(l => l.qty < 0)) return { kind: 'pending' };
   if (it.portion == null) return { kind: 'none' };
   if (it.portion === 0) return { kind: 'missing' };
-  const pct = it.yieldVal == null || it.yieldUnit === '%';
-  const total = pct ? it.qty * (it.yieldVal ?? 100) / 100 : it.qty * it.yieldVal;
-  const got = convert(total, pct ? it.unit : it.yieldUnit, it.portionUnit);
+  const pct = it.yieldVal == null || it.yieldUnit === '%', t = total(it, lots);
+  if (t == null) return { kind: 'units' };
+  const got = convert(pct ? t * (it.yieldVal ?? 100) / 100 : t * it.yieldVal, pct ? it.unit : it.yieldUnit, it.portionUnit);
   return got == null ? { kind: 'units' } : { kind: 'ok', n: Math.floor(got / it.portion + 1e-6) };
 }
 const STATUS = { pending: 'Pending', none: 'OK', ok: 'OK', missing: 'Portion size needed', units: 'Units do not match' };
@@ -318,32 +375,44 @@ let view = 'stock', flag = '', imp = null, impError = '', swReady = false, insta
 const opts = (list, cur, blank) => (blank != null ? `<option value="">${esc(blank)}</option>` : '') +
   (cur && !list.includes(cur) ? [...list, cur] : list).map(o => `<option ${o === cur ? 'selected' : ''}>${esc(o)}</option>`).join('');
 
-function porHTML(it) {
-  const p = portions(it);
+function porHTML(it, lots) {
+  const p = portions(it, lots);
   if (p.kind === 'pending') return '<span class="tag pend">Pending</span>';
-  if (p.kind === 'missing') return '<span class="tag miss">Portion size needed</span><button class="lite" data-act="tag" aria-label="Remove portion size tag from ${esc(it.name)}">Remove tag</button>';
+  if (p.kind === 'missing') return `<span class="tag miss">Portion size needed</span><button class="lite" data-act="tag" aria-label="Remove portion size tag from ${esc(it.name)}">Remove tag</button>`;
   if (p.kind === 'none') return `<button class="lite" data-act="tag" aria-label="Tag ${esc(it.name)} for a portion size">Tag for portion size</button>`;
   const each = `<small>${it.portion} ${esc(it.portionUnit)} each</small>`;
   return p.kind === 'units' ? `<span class="tag miss">Units don't match</span>${each}` : `<b>${plural(p.n, 'portion')}</b>${each}`;
 }
-function rowHTML(it, g) {
-  const s = stateOf(it.state), by = $('#group').value;
-  const meta = [by !== 'section' && it.section, by !== 'location' && it.location, by !== 'menu' && it.menu.length && 'For ' + it.menu.join(', ')].filter(Boolean);
-  return `<li class="row" data-id="${it.id}" style="--c:${esc(s?.color || '#9AA8AD')}">
-    ${picking ? `<label class="name"><input type="checkbox" data-act="pick" ${picked.has(it.id) ? 'checked' : ''}><span>` : `<button class="name" data-act="edit" data-fk="${esc(g + it.id)}n">`}<b>${esc(it.name)}</b><span class="meta">${meta.map(m => `<span>${esc(m)}</span>`).join('')}</span>${picking ? '</span></label>' : '</button>'}
-    <select class="field st" data-act="state" data-fk="${esc(g + it.id)}s" aria-label="State of ${esc(it.name)}">${opts(db.states.map(x => x.name), it.state, 'No state')}</select>
-    <div class="qty"><button data-act="dec" aria-label="One less ${esc(it.name)}">−</button>
-      <input inputmode="decimal" data-act="qty" value="${it.qty}" aria-label="Quantity of ${esc(it.name)}"><span>${esc(it.unit)}</span>
-      <button data-act="inc" aria-label="One more ${esc(it.name)}">+</button></div>
-    <div class="por">${porHTML(it)}</div></li>`;
+const lotColor = l => esc(stateOf(l.state)?.color || '#9AA8AD');
+function lotCells(it, l, fk) {
+  const n = `${it.name}${place(l) || l.size ? ', ' + [place(l), packText(l)].filter(Boolean).join(', ') : ''}`;
+  return `<select class="field st" data-act="state" data-fk="${esc(fk)}s" aria-label="State of ${esc(n)}">${opts(db.states.map(x => x.name), l.state, 'No state')}</select>
+    <div class="qty"><button data-act="dec" aria-label="One less ${esc(n)}">−</button>
+      <input inputmode="decimal" data-act="qty" value="${l.qty}" aria-label="Quantity of ${esc(n)}"><span${l.size ? ' class="pk"' : ''}>${l.size ? '× ' + esc(packText(l)) : esc(it.unit)}</span>
+      <button data-act="inc" aria-label="One more ${esc(n)}">+</button></div>`;
+}
+function rowHTML(it, lots, g, by) {
+  const one = lots.length === 1 ? lots[0] : null, bits = l => [by !== 'section' && l.section, by !== 'location' && l.location, packText(l) && packText(l) + ' packs'].filter(Boolean);
+  const meta = [...(one ? bits(one) : []), it.lots.length > lots.length && `<span class="all">${esc(totalText(it))}</span> in all ${it.lots.length} places`, by !== 'menu' && it.menu.length && 'For ' + it.menu.join(', ')].filter(Boolean);
+  return `<li class="row" data-id="${esc(it.id)}" ${one ? `data-lot="${esc(one.id)}"` : ''} style="--c:${one ? lotColor(one) : 'var(--ink)'}">
+    ${picking ? `<label class="name"><input type="checkbox" data-act="pick" ${picked.has(it.id) ? 'checked' : ''}><span>` : `<button class="name" data-act="edit" data-fk="${esc(g + it.id)}n">`}<b>${esc(it.name)}</b><span class="meta">${meta.map(m => `<span>${m.startsWith('<span') ? m : esc(m)}</span>`).join('')}</span>${picking ? '</span></label>' : '</button>'}
+    ${one ? lotCells(it, one, g + one.id) : `<span class="places">${lots.length} places</span><b class="tot">${esc(totalText(it, lots))}</b>`}
+    <div class="por">${porHTML(it, lots)}</div>
+    ${one ? '' : lots.map(l => `<div class="lot" data-lot="${esc(l.id)}" style="--c:${lotColor(l)}"><span class="where">${esc(bits(l).join(', ') || 'No place set')}</span>${lotCells(it, l, g + l.id)}</div>`).join('')}</li>`;
 }
 function renderFlags() {
-  const pend = db.items.filter(isPending).length, miss = db.items.filter(i => portions(i).kind === 'missing').length;
+  const pend = db.items.filter(i => portions(i).kind === 'pending').length, miss = db.items.filter(i => portions(i).kind === 'missing').length;
   if ((flag === 'pending' && !pend) || (flag === 'missing' && !miss)) flag = '';
   const b = (k, n, cls, t) => n ? `<button class="flag ${cls}" data-act="flag" data-k="${k}" data-fk="flag${k}" aria-pressed="${flag === k}">${n} ${t}</button>` : '';
   $('#flags').innerHTML = b('pending', pend, 'pend', 'pending') + b('missing', miss, 'miss', miss === 1 ? 'needs a portion size' : 'need a portion size') +
     (db.items.length ? (picking ? '<button class="btn" data-act="all" data-fk="all">Select all shown</button>' : '<button class="btn" data-act="picking" data-fk="picking">Select items</button>') : '');
 }
+/* Which of an item's lots match some words. All of them when the words are in its name or menu items. */
+function lotsMatching(it, words) {
+  const has = s => words.every(w => low(s).includes(w)), base = [it.name, ...it.menu].join(' ');
+  return !words.length || has(base) ? it.lots : it.lots.filter(l => has([base, place(l), packText(l)].join(' ')));
+}
+const wordsOf = q => low(q).split(/[\s,]+/).filter(Boolean);
 function renderStock() {
   renderFlags(); renderBar();
   const fs = $('#fstate'), cur = fs.value;
@@ -353,18 +422,18 @@ function renderStock() {
       <div class="acts"><button class="btn go" data-act="new">Add item</button><button class="btn" data-view="snap">Import a CSV</button><button class="btn" data-act="sample">Load sample items</button></div></div>`;
     return;
   }
-  const q = low($('#q').value), by = $('#group').value;
-  const items = db.items.filter(i => (!fs.value || i.state === fs.value) &&
-    (!flag || portions(i).kind === flag) &&
-    (!q || low([i.name, i.state, i.section, i.location, ...i.menu].join(' ')).includes(q)))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  if (!items.length) { $('#list').innerHTML = '<div class="empty"><h2>No items match</h2><p>Change the search or the filters above.</p><button class="btn" data-act="clear">Clear filters</button></div>'; return; }
+  const words = wordsOf($('#q').value), by = $('#group').value;
+  const found = db.items.filter(i => !flag || portions(i).kind === flag)
+    .map(i => ({ i, lots: lotsMatching(i, words).filter(l => !fs.value || l.state === fs.value) }))
+    .filter(x => x.lots.length).sort((a, b) => a.i.name.localeCompare(b.i.name));
+  if (!found.length) { $('#list').innerHTML = '<div class="empty"><h2>No items match</h2><p>Change the search or the filters above.</p><button class="btn" data-act="clear">Clear filters</button></div>'; return; }
+  const group = (t, rows, g) => rows.length ? `<div class="group"><h2>${esc(t)}<span>${plural(rows.length, 'item')}</span></h2><ul class="rows">${rows.map(x => rowHTML(x.i, x.lots, g, by)).join('')}</ul></div>` : '';
+  if (by === 'name') { $('#list').innerHTML = group('Master list', found, ''); return; }
   const order = { location: db.locations, section: db.sections, state: db.states.map(s => s.name), menu: db.menu }[by];
   const none = { location: 'No location', section: 'No section', state: 'No state', menu: 'Not on a menu item' }[by];
-  $('#list').innerHTML = [...order, ''].map(g => {
-    const m = items.filter(i => by === 'menu' ? (g ? i.menu.includes(g) : !i.menu.length) : (order.includes(i[by]) ? i[by] : '') === g);
-    return m.length ? `<div class="group"><h2>${esc(g || none)}<span>${plural(m.length, 'item')}</span></h2><ul class="rows">${m.map(i => rowHTML(i, g)).join('')}</ul></div>` : '';
-  }).join('');
+  $('#list').innerHTML = [...order, ''].map(g => group(g || none, by === 'menu'
+    ? found.filter(x => g ? x.i.menu.includes(g) : !x.i.menu.length)
+    : found.map(x => ({ i: x.i, lots: x.lots.filter(l => (order.includes(l[by]) ? l[by] : '') === g) })).filter(x => x.lots.length), g)).join('');
 }
 /* Select mode: ticks survive searching and filtering, so the two entries can be far apart. */
 function renderBar() {
@@ -384,214 +453,300 @@ function tagPicked(on) {
   change(on ? `${plural(ids.size, 'item')} tagged as needing a portion size` : `Tag removed from ${plural(ids.size, 'item')}`, () => db.items.forEach(i => { if (ids.has(i.id)) { i.needs = on; i.updated = Date.now(); normalise(i); } }));
 }
 
-/* ---------- merge two entries ---------- */
-/* how: add | keep (the kept entry's stock) | other (the removed entry's stock). Returns null when units can't be added. */
-function joined(keep, other, how) {
-  let src = how === 'other' ? other : keep, qty = src.qty;
-  if (how === 'add') {
-    if (!other.qty) qty = keep.qty;
-    else if (!keep.qty) { src = other; qty = other.qty; }
-    else { const q = convert(other.qty, other.unit, keep.unit); if (q == null) return null; qty = round(keep.qty + q); }
+/* ---------- merge two items into one ---------- */
+/* Folds other into keep, keeping every place and pack size. pack {size, unit} turns other's loose
+   count into packs: 6 pcs of "Milk 500 ml" becomes 6 × 500 ml of "Milk". Null when units can't be matched. */
+function absorb(keep, other, pack) {
+  const it = clone(keep), incoming = clone(other.lots).map(l => pack && !l.size ? { ...l, size: pack.size, sizeUnit: pack.unit } : l);
+  const ok = (l, u) => l.size ? convert(1, l.sizeUnit, u) != null : !l.qty || convert(1, other.unit, u) != null;
+  if (!incoming.every(l => ok(l, it.unit))) {
+    const u = pack ? pack.unit : other.unit;
+    if (!unitFree(it) || !incoming.every(l => ok(l, u))) return null;
+    it.unit = u;
   }
-  const alt = src === keep ? other : keep, it = clone(keep);
-  Object.assign(it, { qty, unit: src.unit, updated: Date.now(), needs: !!(keep.needs || other.needs) });
-  for (const k of ['state', 'section', 'location']) it[k] = keep[k] || other[k];
-  it.menu = [...new Set([...keep.menu, ...other.menu])];
+  for (const l of incoming) { if (!l.size && l.qty) l.qty = round(convert(l.qty, other.unit, it.unit)); addLot(it, l); }
+  it.menu = [...new Set([...keep.menu, ...other.menu])]; it.needs = keep.needs || other.needs; it.updated = Date.now();
   // A yield like "4.5 kg per batch" only makes sense with the unit it was written for.
-  const y = [src, alt].find(e => e.yieldVal != null && (e.yieldUnit === '%' || low(e.unit) === low(it.unit)));
+  const y = [keep, other].find(e => e.yieldVal != null && (e.yieldUnit === '%' || low(e.unit) === low(it.unit)));
   it.yieldVal = y ? y.yieldVal : null; it.yieldUnit = y ? y.yieldUnit : '%';
   const p = keep.portion ? keep : other.portion ? other : keep; it.portion = p.portion; it.portionUnit = p.portionUnit;
-  return normalise(it);
+  return normalise(tidy(it));
+}
+/* how: add | keep (the kept item's stock) | other (the removed item's stock) */
+const joined = (keep, other, how, pack) => how === 'keep' ? absorb(keep, { ...other, lots: [] }) : absorb(how === 'other' ? { ...keep, lots: [] } : keep, other, pack);
+function sizeInName(s) {
+  const m = /(\d+(?:\.\d+)?)\s*(kg|kgs|gms?|g|ltrs?|litres?|liters?|l|ml)\b/i.exec(s); if (!m) return null;
+  const u = m[2].toLowerCase(); return { size: +m[1], unit: u[0] === 'k' ? 'kg' : u[0] === 'g' ? 'g' : u === 'ml' ? 'ml' : 'L' };
 }
 function openJoin() {
   const two = db.items.filter(i => picked.has(i.id)).map(clone); if (two.length !== 2) return;
-  const d = $('#dlg'), about = i => [i.state, i.section, i.location].filter(Boolean).join(', ') || 'No state, section or location';
-  let k = 0, how = 'add';
+  const d = $('#dlg'), about = i => i.lots.map(l => [lotAmt(i, l), place(l)].filter(Boolean).join(', ')).join('; ');
+  let k = 0, how = 'add', packs = two.map(i => { const p = sizeInName(i.name); return p ? { size: String(p.size), unit: p.unit } : { size: '', unit: 'kg' }; });
+  // The plainer name is usually the one to keep: "Milk" over "Milk 500 ml".
+  if (sizeInName(two[0].name) && !sizeInName(two[1].name)) k = 1;
   const draw = () => {
-    const keep = two[k], other = two[1 - k], sum = joined(keep, other, 'add'); if (!sum && how === 'add') how = 'keep';
-    const r = joined(keep, other, how), p = portions(r);
+    const keep = two[k], other = two[1 - k], pk = packs[1 - k], loose = other.lots.some(l => !l.size);
+    const askSize = loose && (convert(1, other.unit, keep.unit) == null || (!!sizeInName(other.name) && !total(other)));
+    const n = askSize ? num(pk.size) : null, pack = n > 0 ? { size: n, unit: pk.unit } : null;
+    const sum = joined(keep, other, 'add', pack), alt = joined(keep, other, 'other', pack);
+    if (how === 'add' && !sum) how = 'keep'; if (how === 'other' && !alt) how = 'keep';
+    const r = { add: sum, keep: joined(keep, other, 'keep'), other: alt }[how], p = portions(r);
     const radio = (name, val, on, t, sub, dis) => `<label class="opt"><input type="radio" name="${name}" value="${val}" data-fk="${name}${val}" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''}><span><b>${esc(t)}</b><span class="hint">${esc(sub)}</span></span></label>`;
-    const fk = document.activeElement?.dataset?.fk;
-    d.innerHTML = `<form method="dialog"><div class="body"><h2 class="full" id="dlgt">Merge two entries</h2>
-      <fieldset class="f full"><legend class="lab">Entry to keep</legend>${two.map((i, n) => radio('keep', n, n === k, i.name, `${amt(i.qty, i.unit)}. ${about(i)}`)).join('')}</fieldset>
+    const a = document.activeElement, fk = a?.dataset?.fk, scroll = $('.body', d)?.scrollTop || 0;
+    const cant = `Can't match ${other.unit} to ${keep.unit}.` + (askSize ? ' Fill in the pack size above.' : '');
+    d.innerHTML = `<form method="dialog" novalidate><div class="body"><h2 class="full" id="dlgt">Merge two items</h2>
+      <fieldset class="f full"><legend class="lab">Item to keep</legend>${two.map((i, x) => radio('keep', x, x === k, i.name, about(i))).join('')}</fieldset>
+      ${askSize ? `<div class="f full"><label for="j-size">Size of one ${esc(other.unit === 'kg' || !total(other) ? 'pack' : other.unit)} of ${esc(other.name)}</label><div class="pair two"><input class="field" id="j-size" data-fk="jsize" inputmode="decimal" value="${esc(pk.size)}"><select class="field" id="j-unit" data-fk="junit" aria-label="Size unit">${opts(UNITS, pk.unit)}</select></div><p class="hint">Leave blank if it isn't sold in packs.</p></div>` : ''}
       <fieldset class="f full"><legend class="lab">Stock</legend>
-        ${radio('how', 'add', how === 'add', sum ? `Add together: ${amt(sum.qty, sum.unit)}` : 'Add together', sum ? `${amt(keep.qty, keep.unit)} plus ${amt(other.qty, other.unit)}` : `Can't add ${other.unit} to ${keep.unit}. Make the units match first.`, !sum)}
-        ${radio('how', 'keep', how === 'keep', `Use ${amt(keep.qty, keep.unit)}`, 'From the entry you keep')}
-        ${radio('how', 'other', how === 'other', `Use ${amt(other.qty, other.unit)}`, 'From the entry being removed')}</fieldset>
-      <div class="full calc"><b>${esc(r.name)}, ${esc(amt(r.qty, r.unit))}</b><br>${esc(about(r))}${r.menu.length ? `<br>For ${esc(r.menu.join(', '))}` : ''}${r.portion ? `<br>Portion size ${esc(amt(r.portion, r.portionUnit))}` : ''}${{ ok: `, ${plural(p.n, 'portion')}`, pending: '<br>Pending', missing: '<br>Portion size needed', units: '<br>Units don\'t match the portion size', none: '' }[p.kind]}</div>
-      <p class="full hint">The other entry is removed. Any details the kept entry is missing are filled in from it, and menu items are combined.</p></div>
-      <div class="foot"><button type="button" class="btn" id="j-cancel" style="margin-left:auto">Cancel</button><button class="btn go">Merge entries</button></div></form>`;
-    if (fk) $$('[data-fk]', d).find(e => e.dataset.fk === fk)?.focus();
+        ${radio('how', 'add', how === 'add', sum ? `Add together: ${totalText(sum)}` : 'Add together', sum ? 'Keeps every place and pack size from both' : cant, !sum)}
+        ${radio('how', 'keep', how === 'keep', `Use only ${keep.name}: ${totalText(keep)}`, 'Drops the stock of the item being removed')}
+        ${radio('how', 'other', how === 'other', alt ? `Use only ${other.name}: ${totalText(alt)}` : `Use only ${other.name}`, alt ? 'Replaces the stock of the item you keep' : cant, !alt)}</fieldset>
+      <div class="full calc"><b>${esc(r.name)}, ${esc(totalText(r))}</b><br>${r.lots.map(l => esc([lotAmt(r, l), place(l)].filter(Boolean).join(', '))).join('<br>')}${r.menu.length ? `<br>For ${esc(r.menu.join(', '))}` : ''}${r.portion ? `<br>Portion size ${esc(amt(r.portion, r.portionUnit))}` : ''}${{ ok: `, ${plural(p.n, 'portion')}`, pending: '<br>Pending', missing: '<br>Portion size needed', units: '<br>Units don\'t match the portion size', none: '' }[p.kind]}</div></div>
+      <div class="foot"><button type="button" class="btn" id="j-cancel" style="margin-left:auto">Cancel</button><button class="btn go">Merge items</button></div></form>`;
+    $('.body', d).scrollTop = scroll;
+    if (fk) { const f = $$('[data-fk]', d).find(e => e.dataset.fk === fk); f?.focus(); if (fk === 'jsize' && f) f.setSelectionRange(f.value.length, f.value.length); }
     $('#j-cancel').onclick = () => d.close();
     $('form', d).onsubmit = e => {
       e.preventDefault(); d.close(); picked.clear(); picking = false;
       change(`Merged ${other.name} into ${keep.name}`, () => { db.items = db.items.filter(i => i.id !== other.id).map(i => i.id === keep.id ? r : i); });
     };
   };
-  d.onclick = null; d.oninput = null;
-  d.onchange = e => { if (e.target.name === 'keep') k = +e.target.value; if (e.target.name === 'how') how = e.target.value; draw(); };
+  d.onclick = null;
+  d.oninput = e => { if (e.target.id === 'j-size') { packs[1 - k].size = e.target.value; draw(); } };
+  d.onchange = e => {
+    const t = e.target; if (t.id === 'j-size') return;
+    if (t.name === 'keep') k = +t.value; if (t.name === 'how') how = t.value; if (t.id === 'j-unit') packs[1 - k].unit = t.value;
+    draw();
+  };
   draw(); d.showModal();
 }
 
+/* A dropdown whose last choice opens a box for a new name. */
+const pickField = (id, label, list, cur, none) => `<div class="f"><label for="${id}">${label}</label><select class="field" id="${id}" data-pick>${opts(list, cur, none)}<option value="__new">Add new…</option></select>
+  <input class="field" id="${id}-new" hidden style="margin-top:6px" placeholder="New ${label.toLowerCase()}" aria-label="New ${label.toLowerCase()}" autocomplete="off"></div>`;
+const pickValue = id => $('#' + id).value === '__new' ? $(`#${id}-new`).value.trim() : $('#' + id).value;
+function pickToggle(t) { const n = $(`#${t.id}-new`); n.hidden = t.value !== '__new'; if (!n.hidden) n.focus(); }
+function flipSign(f) { const n = f.value.trim(); f.value = n.startsWith('-') ? n.slice(1) : '-' + n; f.focus(); }
+
 /* ---------- take stock: search, enter an amount, straight back to search ---------- */
-let counted = [], countItem = null, countQ = '', countMsg = '';   // counted: newest first, for this visit
-function openCount() { countItem = null; countQ = countMsg = ''; drawCount(); $('#count').showModal(); $('#c-q').focus(); }
-const where = i => [i.state, i.section, i.location].filter(Boolean).join(', ');
-function findItems(q) {
-  const words = low(q).split(/[\s,]+/).filter(Boolean), hay = i => low([i.name, i.section, i.location, i.state].join(' '));
-  const rank = i => low(i.name).startsWith(low(q)) ? 0 : words.every(w => low(i.name).includes(w)) ? 1 : 2;
-  return db.items.filter(i => words.every(w => hay(i).includes(w))).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || where(a).localeCompare(where(b)));
-}
+/* counting = { id, lotId } for a place already listed, { id, lotId: null } for another place, or { fresh } for a new item */
+let counted = [], counting = null, countQ = '', countMsg = '', lastPlace = { section: '', location: '' };
+function openCount() { counting = null; countQ = countMsg = ''; drawCount(); $('#count').showModal(); $('#c-q').focus(); }
+const countItem = () => counting.fresh || db.items.find(i => i.id === counting.id);
 function drawCount() {
   $('#count').innerHTML = `<div class="ch"><h2 id="count-t">Take stock</h2><button class="btn" data-c="close">Done</button></div><div id="c-main"></div>`;
-  countItem ? drawAmount() : drawSearch();
+  counting ? drawAmount() : drawSearch();
 }
 function drawSearch() {
   $('#c-main').innerHTML = `<label class="hint" for="c-q" style="margin:0 0 8px">Find an item</label><input class="field" id="c-q" type="search" autocomplete="off" enterkeyhint="go" value="${esc(countQ)}"><div id="c-list"></div>`;
   drawHits();
 }
 function drawHits() {
-  const q = countQ.trim(), done = new Set(counted.map(c => c.id));
+  const q = countQ.trim(), done = new Set(counted.map(c => c.lotId));
   if (!q) {
     $('#c-list').innerHTML = (countMsg ? `<p class="note good" role="status">${esc(countMsg)}</p>` : '') + (counted.length
-      ? `<h3>Counted so far: ${plural(done.size, 'item')}</h3>${counted.map((c, n) => `<div class="hit"><span><b>${esc(c.name)}</b><small>${esc(c.what)}</small></span>${n ? '' : '<button class="btn" data-c="undo">Undo</button>'}</div>`).join('')}`
-      : '<p class="hint">Type part of a name, section or location.</p>');
+      ? `<h3>Counted so far: ${plural(new Set(counted.map(c => c.id)).size, 'item')}</h3>${counted.map((c, n) => `<div class="hit"><span><b>${esc(c.name)}</b><small>${esc(c.what)}</small></span>${n ? '' : '<button class="btn" data-c="undo">Undo</button>'}</div>`).join('')}`
+      : '<p class="hint">Type part of a name, section, location or pack size.</p>');
     return;
   }
-  const hits = findItems(q), max = 40;
-  $('#c-list').innerHTML = hits.slice(0, max).map(i => `<button class="hit" data-c="pick" data-id="${esc(i.id)}"><span><b>${esc(i.name)}</b><small>${esc(where(i))}</small></span><span class="q"><b>${esc(amt(i.qty, i.unit))}</b>${done.has(i.id) ? '<small>Counted</small>' : ''}</span></button>`).join('') +
+  const words = wordsOf(q), rank = i => low(i.name).startsWith(low(q)) ? 0 : words.every(w => low(i.name).includes(w)) ? 1 : 2, max = 40;
+  const hits = db.items.map(i => ({ i, lots: lotsMatching(i, words) })).filter(x => x.lots.length).sort((a, b) => rank(a.i) - rank(b.i) || a.i.name.localeCompare(b.i.name)).flatMap(x => x.lots.map(l => ({ i: x.i, l })));
+  $('#c-list').innerHTML = hits.slice(0, max).map(({ i, l }) => `<button class="hit" data-c="pick" data-id="${esc(i.id)}" data-l="${esc(l.id)}"><span><b>${esc(i.name)}</b><small>${esc([packText(l) && packText(l) + ' packs', place(l)].filter(Boolean).join(', ') || 'No place set')}</small></span><span class="q"><b>${esc(lotAmt(i, l))}</b>${done.has(l.id) ? '<small>Counted</small>' : ''}</span></button>`).join('') +
     (hits.length > max ? `<p class="hint">${hits.length - max} more. Keep typing to narrow it down.</p>` : '') +
-    `${hits.length ? '' : '<p class="hint">No items match.</p>'}<button class="btn" style="margin-top:12px" data-c="create">Add “${esc(q)}” as a new item</button>`;
+    (hits.length ? '' : '<p class="hint">No items match.</p>') + (db.items.some(i => low(i.name) === low(q)) ? '' : `<button class="btn" style="margin-top:12px" data-c="create">Add “${esc(q)}” as a new item</button>`);
 }
 function drawAmount() {
-  const i = countItem, times = counted.filter(c => c.id === i.id).length;
-  $('#c-main').innerHTML = `<form novalidate><div><h3>${esc(i.name)}</h3><p class="hint">${esc(i.isNew ? 'New item' : where(i))}</p></div>
-    <p>In stock now: <b>${esc(amt(i.qty, i.unit))}</b>${times ? `, counted ${times === 1 ? 'once' : times + ' times'} already` : ''}</p>
-    <div class="f"><label for="c-amt">Amount</label><div class="pair"><button type="button" class="neg" data-c="neg" aria-label="Make amount negative or positive">+/−</button><input class="field" id="c-amt" inputmode="decimal" autocomplete="off" enterkeyhint="done"><select class="field" id="c-unit" aria-label="Unit">${opts(UNITS, i.unit)}</select></div></div>
+  const i = countItem(), l = i?.lots.find(x => x.id === counting.lotId), other = !l;
+  if (!i) { countMsg = 'That item is no longer in your stock.'; counting = null; drawCount(); return $('#c-q').focus(); }
+  const times = l ? counted.filter(c => c.lotId === l.id).length : 0, from = i.lots[0] || {}, sizes = [...new Set(i.lots.filter(x => x.size).map(packText))];
+  $('#c-main').innerHTML = `<form novalidate><div><h3>${esc(i.name)}</h3><p class="hint">${l ? esc([packText(l) && packText(l) + ' packs', place(l)].filter(Boolean).join(', ') || 'No place set') : counting.fresh ? 'New item' : 'Another place or pack size'}</p></div>
+    ${other ? `<div class="grid2">${pickField('c-sec', 'Section', db.sections, lastPlace.section, 'No section')}${pickField('c-loc', 'Location', db.locations, lastPlace.location, 'No location')}
+      <div class="f"><label for="c-state">State</label><select class="field" id="c-state">${opts(db.states.map(s => s.name), from.state || '', 'No state')}</select></div>
+      <div class="f"><label for="c-size">Pack size</label><select class="field" id="c-size"><option value="">Loose</option>${sizes.map(s => `<option>${esc(s)}</option>`).join('')}<option value="__new">New size…</option></select></div>
+      <div class="f full" id="c-newsize" hidden><label for="c-sz">One pack holds</label><div class="pair two"><input class="field" id="c-sz" inputmode="decimal" autocomplete="off"><select class="field" id="c-szu" aria-label="Pack unit">${opts(UNITS, i.unit)}</select></div></div></div>` : ''}
+    <p>${l ? `Here now: <b>${esc(lotAmt(i, l))}</b>${times ? `, counted ${times === 1 ? 'once' : times + ' times'} already` : ''}` : ''}${!counting.fresh && (other || i.lots.length > 1) ? `${l ? '<br>' : ''}Everywhere: <b>${esc(totalText(i))}</b>` : ''}</p>
+    <div class="f"><label for="c-amt" id="c-lab">Amount</label><div class="pair"><button type="button" class="neg" data-c="neg" aria-label="Make amount negative or positive">+/−</button><input class="field" id="c-amt" inputmode="decimal" autocomplete="off" enterkeyhint="done"><select class="field" id="c-unit" aria-label="Unit">${opts(UNITS, i.unit)}</select><span id="c-packs" hidden></span></div></div>
     <p class="hint" id="c-hint"></p><p class="err" id="c-err" role="alert" hidden></p>
     <div class="two"><button class="btn go" id="c-add"></button><button type="button" class="btn" id="c-set" data-c="set"></button></div>
-    <button type="button" class="btn" data-c="back">Back to search</button></form>`;
-  syncAmount(); $('#c-amt').focus();
+    ${l ? '<button type="button" class="btn" data-c="other">Count another place or pack size</button>' : ''}<button type="button" class="btn" data-c="back">Back to search</button></form>`;
+  syncAmount(); $(other && !counting.fresh ? '#c-sec' : '#c-amt').focus();
 }
-/* What each button would do. An item at 0 takes whatever unit you count in. */
+/* The place and size being counted, as typed so far. */
+function countSlot() {
+  if (counting.lotId) { const l = countItem()?.lots.find(x => x.id === counting.lotId); return l ? clone(l) : null; }
+  const s = $('#c-size').value, m = /^(\S+) (.+)$/.exec(s), size = s === '__new' ? num($('#c-sz').value) : m ? +m[1] : null;
+  return blankLot({ state: $('#c-state').value, section: pickValue('c-sec'), location: pickValue('c-loc'), size, sizeUnit: size == null ? '' : m ? m[2] : $('#c-szu').value, badSize: s === '__new' && !(size > 0) });
+}
+/* The item as it would be after pressing either button: { it, lot } or { err } or { clash }. */
 function countResult(how) {
-  const i = countItem, n = num($('#c-amt').value), unit = $('#c-unit').value;
+  const base = countItem(), slot = countSlot(), n = num($('#c-amt').value), u = $('#c-unit').value;
+  if (!base || !slot) return { gone: true };
+  if (slot.badSize) return { err: 'Enter how much one pack holds, or choose Loose.' }; delete slot.badSize;
+  const it = clone(base); let lot = it.lots.find(x => x.id === slot.id) || it.lots.find(x => sameSlot(x, slot));
+  if (!lot) { lot = slot; it.lots.push(lot); }
+  if (lot.size) {
+    if (convert(1, lot.sizeUnit, it.unit) == null) { if (!unitFree(it, lot)) return { clash: `${it.name} is counted in ${it.unit}, so a pack can't be in ${lot.sizeUnit}.` }; it.unit = lot.sizeUnit; }
+    if (n == null || Number.isNaN(n)) return { n };
+    lot.qty = round(how === 'set' ? n : lot.qty + n); return { n, it, lot, unit: '× ' + packText(lot) };
+  }
+  let q = n;
+  if (unitFree(it, lot) && (!lot.qty || (how === 'set' && convert(1, u, it.unit) == null))) it.unit = u;   // nothing else counted, so take the unit being used
+  else if (convert(1, u, it.unit) == null) return { clash: how === 'add' && unitFree(it, lot) ? `Can't add ${u} to ${it.unit}. Change the unit, or set the total in ${u}.` : `${it.name} is counted in ${it.unit}, which can't be mixed with ${u}. Count it as packs instead.` };
+  else if (n != null) q = convert(n, u, it.unit);
   if (n == null || Number.isNaN(n)) return { n };
-  if (how === 'set' || !i.qty) return { n, qty: n, unit };
-  const c = convert(n, unit, i.unit); return c == null ? { n, units: true } : { n, qty: round(i.qty + c), unit: i.unit };
+  lot.qty = round(how === 'set' ? q : lot.qty + q); return { n, it, lot, unit: u };
 }
 function syncAmount() {
-  const a = countResult('add'), b = countResult('set'), u = $('#c-unit').value, clash = countItem.qty && convert(1, u, countItem.unit) == null;
-  $('#c-add').innerHTML = `Add to stock<small>${a.qty == null ? 'More of the same item' : 'Makes ' + esc(amt(a.qty, a.unit))}</small>`;
-  $('#c-set').innerHTML = `Set as total<small>${b.qty == null ? 'Replaces the old count' : 'Makes ' + esc(amt(b.qty, b.unit))}</small>`;
-  $('#c-add').disabled = !!clash;
-  $('#c-hint').textContent = clash ? `Can't add ${u} to ${countItem.unit}. Change the unit, or set the total in ${u}.` : a.qty < 0 || b.qty < 0 ? 'A total below zero is marked pending.' : '';
+  if (!counting.lotId) $('#c-newsize').hidden = $('#c-size').value !== '__new';
+  const s = countSlot(), sized = s && (s.size || s.badSize);
+  $('#c-unit').hidden = !!sized; $('#c-packs').hidden = !sized; $('#c-packs').textContent = s?.size > 0 ? `× ${packText(s)}` : 'packs'; $('#c-lab').textContent = sized ? 'Number of packs' : 'Amount';
+  const a = countResult('add'), b = countResult('set'), sub = (r, t) => r.it ? `Makes ${lotAmt(r.it, r.lot)}` : t;
+  $('#c-add').innerHTML = `Add to stock<small>${esc(sub(a, 'More of the same'))}</small>`; $('#c-set').innerHTML = `Set as total<small>${esc(sub(b, 'Replaces the count here'))}</small>`;
+  $('#c-add').disabled = !!a.clash; $('#c-set').disabled = !!b.clash;
+  $('#c-hint').textContent = a.clash || b.clash || (a.lot?.qty < 0 || b.lot?.qty < 0 ? 'A total below zero is marked pending.' : '');
   $('#c-err').hidden = true;
 }
 function saveCount(how) {
-  const r = countResult(how), i = countItem;
-  if (r.units) return;
-  if (r.qty == null || (how === 'add' && !r.n)) { const x = $('#c-err'); x.hidden = false; x.textContent = r.n == null || r.n === 0 ? 'Enter an amount to add.' : 'The amount must be a number.'; if (how === 'set' && r.n == null) x.textContent = 'Enter the total.'; return $('#c-amt').focus(); }
-  const unit = $('#c-unit').value, before = i.isNew ? null : clone(i);
-  let it;
+  const r = countResult(how), fail = m => { const x = $('#c-err'); x.hidden = false; x.textContent = m; };
+  if (r.clash) return;
+  if (r.gone) { counting = null; countMsg = 'That item is no longer in your stock.'; drawCount(); return $('#c-q').focus(); }
+  if (r.err) return fail(r.err);
+  if (!r.it || (how === 'add' && !r.n)) { fail(Number.isNaN(r.n) ? 'The amount must be a number.' : how === 'add' ? 'Enter an amount to add.' : 'Enter the total.'); return $('#c-amt').focus(); }
+  const { it, lot } = r, before = counting.fresh ? null : clone(countItem());
   change('', () => {
-    if (i.isNew) { it = clone(i); delete it.isNew; db.items.push(it); } else it = db.items.find(x => x.id === i.id);
-    if (it) { it.qty = r.qty; it.unit = r.unit; it.updated = Date.now(); normalise(it); }
+    lot.section = ensure(db.sections, lot.section); lot.location = ensure(db.locations, lot.location);
+    it.updated = Date.now(); normalise(tidy(it, new Set([lot.id])));
+    const x = db.items.findIndex(i => i.id === it.id); x < 0 ? db.items.push(it) : db.items[x] = it;
   });
-  if (it) {
-    const what = how === 'add' ? `${r.n < 0 ? 'Took off' : 'Added'} ${amt(Math.abs(r.n), unit)}, now ${amt(r.qty, r.unit)}` : `Set to ${amt(r.qty, r.unit)}`;
-    counted.unshift({ id: it.id, name: it.name, what, before }); countMsg = `${it.name}: ${what}`;
-  } else countMsg = `${i.name} is no longer in your stock.`;
-  countItem = null; countQ = ''; drawCount(); $('#c-q').focus();
+  if (lot.section || lot.location) lastPlace = { section: lot.section, location: lot.location };
+  const unit = lot.size ? '× ' + packText(lot) : r.unit, now = lotAmt(it, lot), at = [lot.section, lot.location].filter(Boolean).join(', ');
+  const what = (how === 'add' ? `${r.n < 0 ? 'Took off' : 'Added'} ${Math.abs(r.n)} ${unit}, now ${now}` : `Set to ${now}`) + (at ? ` in ${at}` : '');
+  counted.unshift({ id: it.id, lotId: lot.id, name: it.name, what, before, after: JSON.stringify(it) }); countMsg = `${it.name}: ${what}`;
+  counting = null; countQ = ''; drawCount(); $('#c-q').focus();
 }
-const pickCount = id => { const i = db.items.find(x => x.id === id); if (i) { countItem = i; drawCount(); } };
 const COUNT = {
   close: () => $('#count').close(),
-  pick: e => pickCount(e.dataset.id),
-  create: () => { const n = countQ.trim(); countItem = { id: newId(), isNew: true, name: n[0].toUpperCase() + n.slice(1), state: '', qty: 0, unit: 'kg', needs: false, yieldVal: null, yieldUnit: '%', portion: null, portionUnit: 'g', section: '', location: '', menu: [] }; drawCount(); },
-  neg: () => { const f = $('#c-amt'), n = f.value.trim(); f.value = n.startsWith('-') ? n.slice(1) : '-' + n; f.focus(); syncAmount(); },
+  pick: e => { counting = { id: e.dataset.id, lotId: e.dataset.l }; drawCount(); },
+  other: () => { counting = { id: counting.id, lotId: null }; drawCount(); },
+  create: () => { const n = countQ.trim(); counting = { fresh: blankItem({ name: n[0].toUpperCase() + n.slice(1) }), lotId: null }; drawCount(); },
+  neg: () => { flipSign($('#c-amt')); syncAmount(); },
   set: () => saveCount('set'),
-  back: () => { countItem = null; countMsg = ''; drawCount(); $('#c-q').focus(); },
+  back: () => { counting = null; countMsg = ''; drawCount(); $('#c-q').focus(); },
   undo: () => {
-    const c = counted.shift();
-    change('', () => { if (!c.before) db.items = db.items.filter(x => x.id !== c.id); else { const it = db.items.find(x => x.id === c.id); if (it) { it.qty = c.before.qty; it.unit = c.before.unit; it.updated = c.before.updated; } } });
-    countMsg = `Undone: ${c.name}`; drawCount(); $('#c-q').focus();
+    const c = counted.shift(), x = db.items.findIndex(i => i.id === c.id);
+    if (x < 0 || JSON.stringify(db.items[x]) !== c.after) countMsg = `${c.name} has been changed since, so that count was left as it is.`;
+    else { change('', () => { c.before ? db.items[x] = c.before : db.items.splice(x, 1); }); countMsg = `Undone: ${c.name}`; }
+    drawCount(); $('#c-q').focus();
   }
 };
 $('#count').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) COUNT[b.dataset.c](b); });
-$('#count').addEventListener('input', e => { if (e.target.id === 'c-q') { countQ = e.target.value; countMsg = ''; drawHits(); $('#c-list').scrollTop = 0; } else syncAmount(); });
+$('#count').addEventListener('input', e => {
+  if (e.target.id === 'c-q') { countQ = e.target.value; countMsg = ''; drawHits(); $('#c-list').scrollTop = 0; return; }
+  if ('pick' in e.target.dataset) pickToggle(e.target);
+  syncAmount(); if (e.target.id === 'c-size') $(e.target.value === '__new' ? '#c-sz' : '#c-amt').focus();
+});
 $('#count').addEventListener('submit', e => { e.preventDefault(); if (!$('#c-add').disabled) saveCount('add'); });
 $('#count').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'c-q') { e.preventDefault(); $('#c-list [data-c=pick]')?.click(); } });
 
 /* Updates rows in place so counting down a list never loses focus. */
 function patchRow(it) {
-  $$('.row').filter(r => r.dataset.id === it.id).forEach(r => { $('[data-act=qty]', r).value = it.qty; $('.por', r).innerHTML = porHTML(it); });
+  $$('.row').filter(r => r.dataset.id === it.id).forEach(r => {
+    const els = r.dataset.lot ? [r] : $$('.lot', r), lots = els.map(e => it.lots.find(l => l.id === e.dataset.lot));
+    els.forEach((e, n) => { $('[data-act=qty]', e).value = lots[n].qty; });
+    if ($('.tot', r)) $('.tot', r).textContent = totalText(it, lots);
+    if ($('.all', r)) $('.all', r).textContent = totalText(it);
+    $('.por', r).innerHTML = porHTML(it, lots);
+  });
   renderFlags();
 }
-function setQty(it, v) { it.qty = round(v); it.updated = Date.now(); save(); patchRow(it); }
+function setQty(it, lot, v) { lot.qty = round(v); it.updated = Date.now(); save(); patchRow(it); }
 
 /* ---------- item form ---------- */
+let lotNo = 0;
+function lotBox(l, unit) {
+  const n = ++lotNo;
+  return `<div class="lotbox full" data-n="${n}" data-id="${esc(l.id)}">
+    ${pickField(`l${n}-sec`, 'Section', db.sections, l.section, 'No section')}${pickField(`l${n}-loc`, 'Location', db.locations, l.location, 'No location')}
+    <div class="f"><label for="l${n}-st">State</label><select class="field" id="l${n}-st">${opts(db.states.map(s => s.name), l.state, 'No state')}</select></div>
+    <div class="f"><label for="l${n}-size">Pack size</label><div class="pair two"><input class="field" id="l${n}-size" inputmode="decimal" value="${l.size ?? ''}" placeholder="Loose"><select class="field" id="l${n}-su" aria-label="Pack unit">${opts(UNITS, l.sizeUnit || unit)}</select></div></div>
+    <div class="f"><label for="l${n}-qty">Quantity</label><div class="pair amt"><button type="button" class="neg" data-neg="l${n}-qty" aria-label="Make quantity negative or positive">+/−</button><input class="field" id="l${n}-qty" inputmode="decimal" value="${l.qty}"><span class="u"></span></div></div>
+    <button type="button" class="btn rm" data-dellot>Remove place</button></div>`;
+}
 function openForm(it) {
-  const isNew = !it;
-  it = it ? clone(it) : { id: newId(), name: '', state: db.states[0]?.name || '', qty: 0, unit: 'kg', yieldVal: null, yieldUnit: '%', portion: null, needs: false, portionUnit: 'g', section: '', location: '', menu: [] };
-  const pick = (id, label, list, cur, none) => `<div class="f"><label for="${id}">${label}</label><select class="field" id="${id}">${opts(list, cur, none)}<option value="__new">Add new…</option></select>
-    <input class="field" id="${id}-new" hidden style="margin-top:6px" placeholder="New ${label.toLowerCase()}" aria-label="New ${label.toLowerCase()}"></div>`;
-  const d = $('#dlg');
+  const isNew = !it, d = $('#dlg'), v = id => $('#' + id, d).value;
+  it = it ? clone(it) : blankItem({ lots: [blankLot({ state: db.states[0]?.name || '' })] });
   d.innerHTML = `<form method="dialog" novalidate><div class="body">
     <h2 class="full" id="dlgt">${isNew ? 'Add item' : 'Edit item'}</h2>
-    <div class="f full"><label for="i-name">Item</label><input class="field" id="i-name" value="${esc(it.name)}" autocomplete="off"></div>
-    <fieldset class="f full"><legend class="lab">State</legend><div class="seg">${db.states.map(s => `<label><input type="radio" name="st" value="${esc(s.name)}" ${s.name === it.state ? 'checked' : ''}>${esc(s.name)}</label>`).join('')}</div></fieldset>
-    ${pick('i-sec', 'Section', db.sections, it.section, 'No section')}
-    ${pick('i-loc', 'Location', db.locations, it.location, 'No location')}
-    <div class="f wide"><label for="i-qty">Quantity</label><div class="pair"><button type="button" class="neg" data-neg="i-qty" aria-label="Make quantity negative or positive">+/−</button><input class="field" id="i-qty" inputmode="decimal" value="${it.qty}"><select class="field" id="i-unit" aria-label="Quantity unit">${opts(UNITS, it.unit)}</select></div></div>
+    <div class="f wide"><label for="i-name">Item</label><input class="field" id="i-name" value="${esc(it.name)}" autocomplete="off"></div>
+    <div class="f wide"><label for="i-unit">Total counted in</label><select class="field" id="i-unit">${opts(UNITS, it.unit)}</select></div>
+    <div class="full"><h3>Places and pack sizes</h3><p class="hint">Add one for each section, location, state or pack size this item is held in.</p></div>
+    <div class="full" id="i-lots">${it.lots.map(l => lotBox(l, it.unit)).join('')}</div>
+    <button type="button" class="btn full" id="i-more">Add another place or pack size</button>
     <div class="f wide"><label for="i-yield">Yield</label><div class="pair two"><input class="field" id="i-yield" inputmode="decimal" value="${it.yieldVal ?? ''}" placeholder="100"><select class="field" id="i-yunit" aria-label="Yield unit"></select></div></div>
     <div class="f wide"><label for="i-por">Portion size</label><div class="pair"><button type="button" class="neg" data-neg="i-por" aria-label="Make portion size negative or positive">+/−</button><input class="field" id="i-por" inputmode="decimal" value="${it.portion ?? ''}"><select class="field" id="i-punit" aria-label="Portion unit">${opts(UNITS, it.portionUnit)}</select></div><label class="need"><input type="checkbox" id="i-needs" ${it.needs ? 'checked' : ''}>Needs a portion size</label><p class="hint" id="i-hint"></p></div>
-    <div class="f wide calc" id="i-calc" aria-live="polite"></div>
+    <div class="full calc" id="i-calc" aria-live="polite"></div>
     <fieldset class="f full"><legend class="lab">Menu items</legend><div class="seg" style="margin-bottom:8px">${db.menu.map(m => `<label><input type="checkbox" name="mn" value="${esc(m)}" ${it.menu.includes(m) ? 'checked' : ''}>${esc(m)}</label>`).join('')}</div>
-      <input class="field" id="i-menu" placeholder="Add a new menu item" aria-label="New menu item" autocomplete="off"></fieldset>
-    <p class="err full" id="i-err" role="alert" hidden></p></div>
+      <input class="field" id="i-menu" placeholder="Add a new menu item" aria-label="New menu item" autocomplete="off"></fieldset></div>
+    <p class="err" id="i-err" role="alert" hidden></p>
     <div class="foot">${isNew ? '' : '<button type="button" class="btn rm" id="i-del">Remove item</button>'}<button type="button" class="btn" id="i-cancel"${isNew ? ' style="margin-left:auto"' : ''}>Cancel</button><button class="btn go">${isNew ? 'Add item' : 'Save'}</button></div></form>`;
-  const v = id => $('#' + id, d).value;
   const yUnits = () => { // "%" of the quantity, or an amount made from each 1 of it
     const u = v('i-unit'), cur = $('#i-yunit').value || it.yieldUnit;
     $('#i-yunit').innerHTML = `<option value="%">% usable</option>` + [...new Set([...UNITS, ...(cur !== '%' ? [cur] : [])])].map(x => `<option value="${esc(x)}">${esc(x)} per ${esc(u)}</option>`).join('');
     $('#i-yunit').value = cur;
   };
   yUnits();
-  const read = () => ({ ...it, name: v('i-name').trim(), state: $('[name=st]:checked', d)?.value || '', qty: num(v('i-qty')) ?? 0, unit: v('i-unit'), yieldVal: num(v('i-yield')), yieldUnit: v('i-yunit'), portion: num(v('i-por')), needs: $('#i-needs').checked, portionUnit: v('i-punit') });
+  const readLot = b => { const p = `l${b.dataset.n}-`, size = num(v(p + 'size')); return { id: b.dataset.id, state: v(p + 'st'), section: pickValue(p + 'sec'), location: pickValue(p + 'loc'), size, sizeUnit: size == null ? '' : v(p + 'su'), qty: num(v(p + 'qty')) ?? 0 }; };
+  const read = () => ({ ...it, name: v('i-name').trim(), unit: v('i-unit'), lots: $$('.lotbox', d).map(readLot), yieldVal: num(v('i-yield')), yieldUnit: v('i-yunit'), portion: num(v('i-por')), needs: $('#i-needs').checked, portionUnit: v('i-punit') });
+  /* First problem found, as [message, field to go to] */
+  const problem = r => {
+    if (!r.name) return ['Give the item a name.', 'i-name'];
+    const twin = db.items.find(x => x.id !== it.id && low(x.name) === low(r.name));
+    if (twin && (isNew || low(r.name) !== low(it.name))) return [`${twin.name} is already in the master list.`, 'i-name', twin];
+    for (const [k, id, l] of [['yieldVal', 'i-yield', 'Yield'], ['portion', 'i-por', 'Portion size']]) if (Number.isNaN(r[k])) return [`${l} must be a number.`, id];
+    for (const [x, b] of $$('.lotbox', d).entries()) {
+      const l = r.lots[x], p = `l${b.dataset.n}-`;
+      if (Number.isNaN(l.qty)) return ['Quantity must be a number.', p + 'qty'];
+      if (l.size != null && !(l.size > 0)) return ['Pack size must be a number above zero, or blank for loose stock.', p + 'size'];
+      if (l.size && convert(1, l.sizeUnit, r.unit) == null) return [`A pack in ${l.sizeUnit} can't be totalled in ${r.unit}. Change the pack unit or “Total counted in”.`, p + 'su'];
+    }
+  };
   const sync = () => {
-    const r = read(), needs = r.needs;
-    $('#i-hint').textContent = needs ? 'Left blank it saves as 0 and is flagged. Negative means pending.' : 'Left blank it is ignored. Negative means pending.';
-    const bad = [r.qty, r.yieldVal, r.portion].some(Number.isNaN), p = bad ? null : portions(normalise(r));
-    $('#i-calc').innerHTML = bad ? 'Use numbers for quantity, yield and portion size.' : {
-      ok: () => `<b>${plural(p.n, 'portion')}</b> of ${r.portion} ${esc(r.portionUnit)} from ${r.qty} ${esc(r.unit)}${r.yieldVal == null ? '' : r.yieldUnit === '%' ? ` at ${r.yieldVal}% yield` : `, ${r.yieldVal} ${esc(r.yieldUnit)} per ${esc(r.unit)}`}`,
-      pending: () => '<b>Pending.</b> Left out of portion counts until the numbers are zero or more.',
-      missing: () => 'No portion size yet. This item will be flagged.', none: () => 'No portion size, so no portions are counted.',
+    const r = read(), boxes = $$('.lotbox', d);
+    boxes.forEach((b, x) => { const l = r.lots[x]; $('.u', b).textContent = l.size > 0 ? `× ${packText(l)}` : r.unit; $('[data-dellot]', b).hidden = boxes.length < 2; });
+    $('#i-hint').textContent = r.needs ? 'Left blank it saves as 0 and is flagged. Negative means pending.' : 'Left blank it is ignored. Negative means pending.';
+    const bad = [r.yieldVal, r.portion, ...r.lots.flatMap(l => [l.qty, l.size])].some(Number.isNaN);
+    if (bad) return $('#i-calc').textContent = 'Use numbers for quantity, pack size, yield and portion size.';
+    const p = portions(normalise(r)), t = totalText(r), head = `<b>Total ${esc(t)}</b>${r.lots.length > 1 ? ` in ${r.lots.length} places` : ''}. `;
+    $('#i-calc').innerHTML = total(r) == null ? 'A pack size doesn\'t match “Total counted in”.' : head + {
+      ok: () => `<b>${plural(p.n, 'portion')}</b> of ${r.portion} ${esc(r.portionUnit)}${r.yieldVal == null ? '' : r.yieldUnit === '%' ? ` at ${r.yieldVal}% yield` : `, ${r.yieldVal} ${esc(r.yieldUnit)} per ${esc(r.unit)}`}.`,
+      pending: () => 'Pending: left out of portion counts until the numbers are zero or more.',
+      missing: () => 'No portion size yet, so it will be flagged.', none: () => '',
       units: () => `Can't turn ${esc(r.yieldVal == null || r.yieldUnit === '%' ? r.unit : r.yieldUnit)} into ${esc(r.portionUnit)}. Set the yield as an amount per ${esc(r.unit)}, or change the portion unit.`
     }[p.kind]();
   };
-  d.oninput = d.onchange = e => {
-    if (e.target.id === 'i-unit') yUnits();
-    if (e.target.id === 'i-sec' || e.target.id === 'i-loc') { const n = $(`#${e.target.id}-new`); n.hidden = e.target.value !== '__new'; if (!n.hidden) n.focus(); }
-    sync();
-  };
+  d.oninput = d.onchange = e => { if (e.target.id === 'i-unit') yUnits(); if (e.type === 'change' && 'pick' in e.target.dataset) pickToggle(e.target); $('#i-err').hidden = true; sync(); };
   d.onclick = e => {
-    const k = e.target.dataset.neg; if (!k) return;
-    const f = $('#' + k), n = f.value.trim(); f.value = n.startsWith('-') ? n.slice(1) : '-' + n; f.focus(); sync();
+    const t = e.target;
+    if (t.dataset.neg) { flipSign($('#' + t.dataset.neg)); sync(); }
+    if ('dellot' in t.dataset) { t.closest('.lotbox').remove(); sync(); }
+    if (t.dataset.open) { d.close(); openForm(db.items.find(x => x.id === t.dataset.open)); }
+  };
+  $('#i-more').onclick = () => {
+    const last = read().lots.at(-1); $('#i-lots').insertAdjacentHTML('beforeend', lotBox(blankLot({ state: last.state, section: db.sections.includes(last.section) ? last.section : '', location: db.locations.includes(last.location) ? last.location : '' }), v('i-unit')));
+    sync(); const b = $$('.lotbox', d).at(-1); b.scrollIntoView({ block: 'nearest' }); $('select', b).focus();
   };
   $('#i-cancel').onclick = () => d.close();
   if (!isNew) $('#i-del').onclick = () => { d.close(); change(`Removed ${it.name}`, () => db.items = db.items.filter(x => x.id !== it.id)); };
   $('form', d).onsubmit = e => {
     e.preventDefault();
-    const r = read(), fail = (m, id) => { const x = $('#i-err'); x.hidden = false; x.textContent = m; $('#' + id).focus(); };
-    if (!r.name) return fail('Give the item a name.', 'i-name');
-    for (const [k, id, l] of [['qty', 'i-qty', 'Quantity'], ['yieldVal', 'i-yield', 'Yield'], ['portion', 'i-por', 'Portion size']]) if (Number.isNaN(r[k])) return fail(`${l} must be a number.`, id);
-    const sec = v('i-sec') === '__new' ? v('i-sec-new') : v('i-sec'), loc = v('i-loc') === '__new' ? v('i-loc-new') : v('i-loc');
+    const r = read(), bad = problem(r);
+    if (bad) { const x = $('#i-err'); x.hidden = false; x.innerHTML = esc(bad[0]) + (bad[2] ? ` <button type="button" class="btn" data-open="${esc(bad[2].id)}">Open it to add a place</button>` : ''); return $('#' + bad[1]).focus(); }
+    const menu = [...$$('[name=mn]:checked', d).map(c => c.value)], extra = v('i-menu');
     d.close();
     change(isNew ? `Added ${r.name}` : `Saved ${r.name}`, () => {
-      r.section = ensure(db.sections, sec); r.location = ensure(db.locations, loc);
-      r.menu = [...new Set([...$$('[name=mn]:checked', d).map(c => c.value), ensure(db.menu, v('i-menu'))].filter(Boolean))];
-      r.updated = Date.now(); normalise(r);
+      for (const l of r.lots) { l.section = ensure(db.sections, l.section); l.location = ensure(db.locations, l.location); }
+      r.menu = [...new Set([...menu, ensure(db.menu, extra)].filter(Boolean))];
+      r.updated = Date.now(); normalise(tidy(r));
       const i = db.items.findIndex(x => x.id === r.id); i < 0 ? db.items.push(r) : db.items[i] = r;
     });
   };
@@ -605,10 +760,11 @@ function ensure(list, name) {
 }
 
 /* ---------- setup view ---------- */
+const onLots = k => ({ has: (i, n) => i.lots.some(l => l[k] === n), set: (i, a, b) => { i.lots.forEach(l => { if (l[k] === a) l[k] = b; }); if (!b) tidy(i); } });
 const LISTS = {
-  sections: { t: 'Sections', one: 'section', p: 'How you group stock, such as Meat or Pastry.', has: (i, n) => i.section === n, set: (i, a, b) => { if (i.section === a) i.section = b; } },
-  locations: { t: 'Locations', one: 'location', p: 'Where stock is kept, such as Freezer or Walk-in.', has: (i, n) => i.location === n, set: (i, a, b) => { if (i.location === a) i.location = b; } },
-  states: { t: 'States', one: 'state', p: 'How far along an item is. The colour shows on its row in the stock list.', has: (i, n) => i.state === n, set: (i, a, b) => { if (i.state === a) i.state = b; } },
+  sections: { t: 'Sections', one: 'section', p: 'How you group stock, such as Meat or Pastry.', ...onLots('section') },
+  locations: { t: 'Locations', one: 'location', p: 'Where stock is kept, such as Freezer or Walk-in.', ...onLots('location') },
+  states: { t: 'States', one: 'state', p: 'How far along stock is. The colour marks it in the stock list.', ...onLots('state') },
   menu: { t: 'Menu items', one: 'menu item', p: 'Dishes you can assign stock to.', has: (i, n) => i.menu.includes(n), set: (i, a, b) => { i.menu = i.menu.map(m => m === a ? b : m).filter(Boolean); } }
 };
 const nm = x => x.name ?? x;
@@ -628,16 +784,18 @@ function renderSetup() {
     <button class="btn rm" data-act="wipe" ${db.items.length ? '' : 'disabled'}>Remove all items</button></div>`;
 }
 
-/* ---------- CSV ---------- */
-const COLS = ['Snapshot date', 'ID', 'Item', 'State', 'Section', 'Location', 'Menu items', 'Quantity', 'Unit', 'Yield', 'Yield unit', 'Portion size', 'Portion unit', 'Needs portion size', 'Portions', 'Status', 'Last updated'];
+/* ---------- CSV: one row for each place and pack size ---------- */
+const COLS = ['Snapshot date', 'ID', 'Item ID', 'Item', 'State', 'Section', 'Location', 'Menu items', 'Quantity', 'Unit', 'Pack size', 'Pack unit', 'Total', 'Total unit', 'Yield', 'Yield unit', 'Portion size', 'Portion unit', 'Needs portion size', 'Portions', 'Status', 'Last updated'];
 const safe = s => /^[=+\-@\t\r]/.test(s) ? "'" + s : s;          // stops Excel running a name as a formula
 const unsafe = s => /^'[=+\-@]/.test(s) ? s.slice(1) : s;
-const sorted = () => [...db.items].sort((a, b) => a.location.localeCompare(b.location) || a.section.localeCompare(b.section) || a.name.localeCompare(b.name));
+const byName = () => [...db.items].sort((a, b) => a.name.localeCompare(b.name));
+const allLots = () => byName().flatMap(i => i.lots.map(l => [i, l]));
+const porCell = p => p.kind === 'ok' ? p.n : p.kind === 'missing' ? 0 : '';
 function toCSV(date) {
   const cell = v => { const s = typeof v === 'number' ? String(v) : safe(String(v ?? '')); return /[",\r\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  return '\ufeff' + [COLS, ...sorted().map(i => {
-    const p = portions(i), has = i.portion != null;
-    return [date, i.id, i.name, i.state, i.section, i.location, i.menu.join('; '), i.qty, i.unit, i.yieldVal, i.yieldVal == null ? '' : i.yieldUnit, i.portion, has ? i.portionUnit : '', i.needs ? 'Yes' : 'No', p.kind === 'ok' ? p.n : p.kind === 'missing' ? 0 : '', STATUS[p.kind], stamp(i.updated)];
+  return '\ufeff' + [COLS, ...allLots().map(([i, l]) => {
+    const p = portions(i, [l]);
+    return [date, l.id, i.id, i.name, l.state, l.section, l.location, i.menu.join('; '), l.qty, l.size ? 'pack' : i.unit, l.size, l.size ? l.sizeUnit : '', total(i, [l]), i.unit, i.yieldVal, i.yieldVal == null ? '' : i.yieldUnit, i.portion, i.portion == null ? '' : i.portionUnit, i.needs ? 'Yes' : 'No', porCell(p), STATUS[p.kind], stamp(i.updated)];
   })].map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 function parseCSV(text) {
@@ -665,23 +823,27 @@ function readDate(s, fromName) {
   const y = +m[3] < 100 ? 2000 + +m[3] : +m[3], a = ok(y, +m[2], +m[1]), b = ok(y, +m[1], +m[2]);
   return b && b === fromName ? b : a || b;
 }
-const ALIAS = { date: ['snapshot date', 'date'], id: ['id'], name: ['item', 'name', 'item name'], state: ['state'], section: ['section'], location: ['location', 'storage'], menu: ['menu items', 'menu item', 'menu'], qty: ['quantity', 'qty'], unit: ['unit'], yieldVal: ['yield'], yieldUnit: ['yield unit'], portion: ['portion size', 'portion'], portionUnit: ['portion unit'], needs: ['needs portion size', 'needs portion'] };
+const ALIAS = { date: ['snapshot date', 'date'], id: ['id'], itemId: ['item id'], name: ['item', 'name', 'item name'], state: ['state'], section: ['section'], location: ['location', 'storage'], menu: ['menu items', 'menu item', 'menu'], qty: ['quantity', 'qty'], unit: ['unit'], size: ['pack size', 'size'], sizeUnit: ['pack unit', 'size unit'], baseUnit: ['total unit'], yieldVal: ['yield'], yieldUnit: ['yield unit'], portion: ['portion size', 'portion'], portionUnit: ['portion unit'], needs: ['needs portion size', 'needs portion'] };
 function readSnapshot(text, file) {
   if (text.startsWith('PK')) throw 'That is an Excel workbook. Import the CSV snapshot instead, or save the workbook as CSV first.';
   const { rows, delim } = parseCSV(text), head = (rows.shift() || []).map(low), at = {};
   for (const k in ALIAS) at[k] = head.findIndex(h => ALIAS[k].includes(h));
   if (at.name < 0) throw 'No “Item” column found. Choose a CSV exported from Kitchen Stock, or one whose first row has an Item heading.';
-  const fromName = readDate((/\d{4}-\d{2}-\d{2}/.exec(file) || [''])[0]), days = {}, bad = [];
+  const fromName = readDate((/\d{4}-\d{2}-\d{2}/.exec(file) || [''])[0]), days = {}, bad = [], unit = u => UNITS.find(x => low(x) === low(u)) || u;
   rows.forEach((r, n) => {
     if (r.every(c => !c.trim())) return;
-    const get = k => at[k] < 0 ? '' : unsafe((r[at[k]] ?? '').trim()), line = n + 2;
-    const o = { line, id: get('id'), name: get('name'), state: get('state'), section: get('section'), location: get('location'), menu: get('menu').split(';').map(s => s.trim()).filter(Boolean), unit: get('unit'), yieldUnit: get('yieldUnit'), portionUnit: get('portionUnit') };
-    for (const k of ['qty', 'yieldVal', 'portion']) o[k] = num(get(k), delim === ';');
+    const get = k => at[k] < 0 ? '' : unsafe((r[at[k]] ?? '').trim()), line = n + 2, o = { line };
+    for (const k of ['id', 'itemId', 'name', 'state', 'section', 'location', 'yieldUnit']) o[k] = get(k);
+    for (const k of ['unit', 'sizeUnit', 'baseUnit', 'portionUnit']) o[k] = unit(get(k));
+    for (const k of ['qty', 'size', 'yieldVal', 'portion']) o[k] = num(get(k), delim === ';');
+    o.menu = get('menu').split(';').map(s => s.trim()).filter(Boolean);
     // Yes or No wins. Without one, any portion size in the row, even 0, means it needs one; blank says nothing.
     o.needs = /^(y|yes|true|1)$/i.test(get('needs')) ? true : /^(n|no|false|0)$/i.test(get('needs')) ? false : o.portion != null ? true : null;
     o.has = Object.fromEntries(Object.keys(at).map(k => [k, at[k] >= 0]));
     if (!o.name) return bad.push(`Row ${line} has no item name.`);
-    for (const [k, l] of [['qty', 'quantity'], ['yieldVal', 'yield'], ['portion', 'portion size']]) if (Number.isNaN(o[k])) return bad.push(`Row ${line}, ${o.name}: ${l} “${get(k)}” is not a number.`);
+    for (const [k, l] of [['qty', 'quantity'], ['size', 'pack size'], ['yieldVal', 'yield'], ['portion', 'portion size']]) if (Number.isNaN(o[k])) return bad.push(`Row ${line}, ${o.name}: ${l} “${get(k)}” is not a number.`);
+    if (o.size === 0) o.size = null;
+    if (o.size < 0 || (o.size && !o.sizeUnit)) return bad.push(`Row ${line}, ${o.name}: a pack size needs a number above zero and a unit.`);
     const raw = get('date'), d = readDate(raw, fromName);
     if (raw && !d) return bad.push(`Row ${line}, ${o.name}: can't read the date “${raw}”.`);
     (days[d || fromName || ymd()] ||= []).push(o);
@@ -691,69 +853,90 @@ function readSnapshot(text, file) {
   return { file, days, dates, date: dates[0], bad, mode: 'replace', off: new Set(), dated: at.date >= 0 || !!fromName };
 }
 
-/* Works out what a merge would do, without touching the stock. */
-function plan(im) {
-  const next = clone(db), rows = im.days[im.date], out = [], skipped = [], used = new Set(), match = new Map();
-  rows.forEach(r => {
-    for (const s of [r.state]) if (s && !next.states.some(x => low(x.name) === low(s)))
-      next.states.push({ name: s, color: '#5E6E75' });
-  });
-  const canonState = s => next.states.find(x => low(x.name) === low(s))?.name || '';
-  rows.forEach(r => { const it = r.id && next.items.find(x => x.id === r.id); if (it && !used.has(it.id)) { used.add(it.id); match.set(r, it); } });
-  const seenIds = new Set(), seenNew = new Set();
-  const same = (r, it) => low(it.name) === low(r.name) && ['state', 'section', 'location'].every(k => !r[k] || low(r[k]) === low(it[k]));
+/* Works out what a merge would do on a copy of the stock. Unticked rows (off) are left out. */
+function plan(im, off) {
+  const next = clone(db), rows = im.days[im.date].filter(r => !off?.has(r.line)), out = [], skipped = [], used = new Set(), detailed = new Set();
+  const owner = id => id && next.items.find(i => i.lots.some(l => l.id === id));
+  const claimed = new Set(rows.filter(r => owner(r.id)).map(r => r.id)), eq = (a, b) => low(a) === low(b);
+  const stateName = s => { if (!s) return ''; let x = next.states.find(y => eq(y.name, s)); if (!x) next.states.push(x = { name: s, color: '#5E6E75' }); return x.name; };
   for (const r of rows) {
-    const dupId = r.id && seenIds.has(r.id); if (r.id) seenIds.add(r.id);
-    let mine = match.get(r);
-    if (!mine) {
-      const c = next.items.filter(x => same(r, x)), free = c.filter(x => !used.has(x.id));
-      if (dupId || (c.length && !free.length && !r.id)) { skipped.push(`Row ${r.line}, ${r.name}: appears twice in the file. The first row is used.`); continue; }
-      if (free.length > 1) { skipped.push(`Row ${r.line}, ${r.name}: matches ${free.length} of your items. Add a state or location to the row.`); continue; }
-      mine = free[0]; if (mine) used.add(mine.id);
+    const skip = why => skipped.push(`Row ${r.line}, ${r.name}: ${why}`), twice = 'appears twice in the file. The first row is used.';
+    if (r.id && used.has(r.id)) { skip(twice); continue; }
+    // 1. Which item?
+    const mine = owner(r.id); let it = mine || (r.itemId && next.items.find(i => i.id === r.itemId)), same = !!it && (r.itemId ? r.itemId === it.id : eq(it.name, r.name));
+    if (!it) {
+      const wants = r.portion != null || !!r.needs;
+      // Older files had one entry per place. Entries that differ in state and in needing portions stay separate items.
+      let c = next.items.filter(i => eq(i.name, r.name) && (r.itemId || !r.state || i.lots.some(l => eq(l.state, r.state)) || wants === (i.needs || i.portion != null)));
+      if (c.length > 1) c = c.filter(i => r.state && i.lots.some(l => eq(l.state, r.state)));
+      if (c.length > 1) { skip('matches more than one of your items. Add a state to the row.'); continue; }
+      it = c[0]; same = !!it;
     }
-    if (!mine && !r.id) { const k = [r.name, r.state, r.section, r.location].map(low).join('|'); if (seenNew.has(k)) { skipped.push(`Row ${r.line}, ${r.name}: appears twice in the file. The first row is used.`); continue; } seenNew.add(k); }
-    const it = mine ? clone(mine) : { id: r.id || newId(), name: r.name, state: '', qty: 0, unit: 'pcs', yieldVal: null, yieldUnit: '%', portion: null, needs: false, portionUnit: 'g', section: '', location: '', menu: [] };
-    if (mine && im.mode === 'add') {
-      const q = convert(r.qty || 0, r.unit || mine.unit, mine.unit);
-      if (q == null) { skipped.push(`${r.name}: can't add ${r.unit} to ${mine.unit}.`); continue; }
-      it.qty = round(mine.qty + q);
-    } else if (!mine || im.mode === 'replace') {
+    const fresh = !it; if (fresh) { it = blankItem({ name: r.name, unit: r.baseUnit || (r.size ? r.sizeUnit : r.unit || 'pcs') }); if (r.itemId) it.id = r.itemId; }
+    // 2. Which place and pack size?
+    const inPacks = !r.has.size && (!r.unit || eq(r.unit, 'pack'));   // file says nothing about size
+    const want = { state: r.state, section: r.section, location: r.location, size: r.size, sizeUnit: r.sizeUnit };
+    let lot = mine ? it.lots.find(l => l.id === r.id) : null;
+    if (!lot && !fresh) {
+      const c = it.lots.filter(l => !claimed.has(l.id) && ['state', 'section', 'location'].every(k => !r[k] || eq(r[k], l[k])) && (inPacks || ((l.size || 0) === (r.size || 0) && (!r.size || eq(l.sizeUnit, r.sizeUnit)))));
+      const free = c.filter(l => !used.has(l.id)), exact = free.filter(l => sameSlot(l, want));
+      if (exact.length === 1) lot = exact[0];
+      else if (free.length > 1) { skip(`is kept in ${free.length} places. Add a section, location or pack size to the row.`); continue; }
+      else if (free.length) lot = free[0];
+      else if ((c.length && !r.id) || it.lots.some(l => used.has(l.id) && sameSlot(l, want))) { skip(twice); continue; }
+    }
+    if (im.mode === 'new' && lot) { used.add(lot.id); out.push({ r, it, lot, kind: 'same', diff: [] }); continue; }
+    const isLot = !!lot, was = fresh ? null : clone(it), wasLot = lot && clone(lot); if (!lot) lot = blankLot(r.id ? { id: r.id } : {});
+    const packs = inPacks ? lot.size && { size: lot.size, unit: lot.sizeUnit } : r.size && { size: r.size, unit: r.sizeUnit };
+    if (isLot && im.mode === 'add' && !sameSlot({ ...lot }, { ...lot, size: packs ? packs.size : null, sizeUnit: packs ? packs.unit : '' })) { skip('has a different pack size here, so it can\'t be added.'); continue; }
+    // 3. Do the units work? An item with nothing else counted can take the file's unit.
+    const u = packs ? packs.unit : r.unit || it.unit; let q = r.qty;
+    if (convert(1, u, it.unit) == null) {
+      if (unitFree(it, lot) && (im.mode === 'replace' || !lot.qty)) it.unit = packs ? r.baseUnit || u : u;
+      else if (packs || q) { skip(`can't match ${u} to ${it.unit}.`); if (was) Object.assign(it, was); continue; }
+    }
+    if (!packs && q) q = round(convert(q, u, it.unit));
+    // 4. Apply it. A blank place only clears yours when the row is known by its ID.
+    const put = k => !isLot || (r.has[k] && (r[k] || mine));
+    used.add(lot.id);
+    if (isLot && im.mode === 'add') lot.qty = round(lot.qty + (q || 0));
+    else {
+      if (put('state')) lot.state = stateName(r.state);
+      if (put('section')) lot.section = ensure(next.sections, r.section);
+      if (put('location')) lot.location = ensure(next.locations, r.location);
+      if (q != null) lot.qty = q;
+      lot.size = packs ? packs.size : null; lot.sizeUnit = packs ? packs.unit : '';
+    }
+    if (!isLot) it.lots.push(lot);
+    if (fresh) next.items.push(it);
+    if ((fresh || (im.mode === 'replace' && same)) && !detailed.has(it.id)) {
       it.name = r.name;
-      if (r.has.state) it.state = canonState(r.state);
-      for (const [k, list] of [['section', next.sections], ['location', next.locations]]) if (r.has[k]) it[k] = list.find(x => low(x) === low(r[k])) || r[k];
-      if (r.has.menu) it.menu = [...new Set(r.menu.map(m => next.menu.find(x => low(x) === low(m)) || m))];
-      if (r.qty != null) it.qty = r.qty;
-      if (r.unit) it.unit = UNITS.find(u => low(u) === low(r.unit)) || r.unit;
+      if (r.has.menu) it.menu = [...new Set(r.menu.map(m => ensure(next.menu, m)))];
       if (r.has.yieldVal) { it.yieldVal = r.yieldVal; it.yieldUnit = r.yieldVal == null ? '%' : r.yieldUnit || '%'; }
       if (r.needs != null) it.needs = r.needs;
-      if (r.portion) { it.portion = r.portion; it.portionUnit = r.portionUnit || (mine ? it.portionUnit : it.unit); } // a blank or 0 never wipes a size you already have
+      if (r.portion) { it.portion = r.portion; it.portionUnit = r.portionUnit || (fresh ? it.unit : it.portionUnit); } // a blank or 0 never wipes a size you already have
       normalise(it);
-    }
-    const diff = mine ? describe(mine, it) : [];
-    out.push({ r, it, mine, kind: !mine ? 'new' : diff.length ? 'changed' : 'same', diff });
+    } else if (im.mode === 'replace' && same && !r.itemId) it.menu = [...new Set([...it.menu, ...r.menu.map(m => ensure(next.menu, m))])];
+    detailed.add(it.id);
+    if (!isLot) tidy(it, new Set([...claimed, ...used]));
+    const diff = was ? describe(was, wasLot, it, lot) : [];
+    const kind = fresh ? 'new' : !isLot ? 'place' : diff.length ? 'changed' : 'same';
+    out.push({ r, it, lot, kind, diff, was }); if (kind !== 'same') it.updated = Date.now();
   }
-  const touched = new Set(out.filter(o => o.mine).map(o => o.mine.id));
-  return { next, out, skipped, left: db.items.filter(i => !touched.has(i.id)).length };
+  return { next, out, skipped, left: db.items.flatMap(i => i.lots).filter(l => !used.has(l.id)).length };
 }
 const amt = (n, u) => n == null ? 'none' : u === '%' ? n + '%' : `${n} ${u}`;
-function describe(a, b) {
+function describe(a, al, b, bl) {
   const d = [], t = (l, x, y) => { if (x !== y) d.push(`${l} ${x || 'none'} to ${y || 'none'}`); };
-  t('Quantity', amt(a.qty, a.unit), amt(b.qty, b.unit)); t('Name', a.name, b.name); t('State', a.state, b.state); t('Section', a.section, b.section); t('Location', a.location, b.location);
-  t('Yield', amt(a.yieldVal, a.yieldUnit), amt(b.yieldVal, b.yieldUnit)); t('Portion size', amt(a.portion, a.portionUnit), amt(b.portion, b.portionUnit)); t('Needs portion size', a.needs ? 'yes' : 'no', b.needs ? 'yes' : 'no'); t('Menu', a.menu.join(', '), b.menu.join(', '));
+  if (al) { t('Quantity', lotAmt(a, al), lotAmt(b, bl)); t('State', al.state, bl.state); t('Section', al.section, bl.section); t('Location', al.location, bl.location); }
+  t('Name', a.name, b.name); t('Yield', amt(a.yieldVal, a.yieldUnit), amt(b.yieldVal, b.yieldUnit)); t('Portion size', amt(a.portion, a.portionUnit), amt(b.portion, b.portionUnit)); t('Needs portion size', a.needs ? 'yes' : 'no', b.needs ? 'yes' : 'no'); t('Menu', a.menu.join(', '), b.menu.join(', '));
   return d;
 }
 function applyMerge() {
-  const p = plan(imp), go = p.out.filter(o => o.kind !== 'same' && !imp.off.has(o.r.line));
-  const added = go.filter(o => !o.mine).length, date = imp.date;
+  const p = plan(imp, imp.off), n = k => p.out.filter(o => o.kind === k).length, date = imp.date;
+  const bits = [[n('new'), 'new'], [n('place'), 'added to existing items'], [n('changed'), 'updated']].filter(b => b[0]).map(b => b.join(' '));
   imp = null; view = 'stock';
-  change(`Merged ${niceDate(date)}: ${added} added, ${go.length - added} updated`, () => {
-    for (const { it, mine } of go) {
-      it.updated = Date.now();
-      if (it.state && !stateOf(it.state)) db.states.push(stateOf(it.state, p.next.states));
-      it.section = ensure(db.sections, it.section); it.location = ensure(db.locations, it.location); it.menu = [...new Set(it.menu.map(m => ensure(db.menu, m)))];
-      if (mine) db.items[db.items.findIndex(x => x.id === mine.id)] = it; else db.items.push(it);
-    }
-  });
+  change(`Merged ${niceDate(date)}: ${bits.join(', ')}`, () => { db = p.next; });
   scrollTo(0, 0);
 }
 
@@ -785,20 +968,22 @@ function toXLSX(date) {
     return 'n' in o ? `<c ${ref}><v>${o.n}</v></c>` : `<c ${ref} t="inlineStr"><is><t xml:space="preserve">${xe(o.t)}</t></is></c>`;
   };
   const sheet = (heads, widths, rows) => `${X}<worksheet xmlns="${M}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${[heads.map(t => ({ t, s: 1 })), ...rows].map((r, i) => `<row r="${i + 1}">${r.map((v, c) => cell(v, i + 1, c)).join('')}</row>`).join('')}</sheetData><autoFilter ref="A1:${col(heads.length - 1)}${rows.length + 1}"/></worksheet>`;
-  const items = sorted();
-  const inv = sheet(['Date', 'Item', 'State', 'Section', 'Location', 'Menu items', 'Quantity', 'Unit', 'Yield', 'Yield unit', 'Portion size', 'Portion unit', 'Portions', 'Status', 'Last updated'], [12, 28, 15, 15, 14, 30, 10, 9, 8, 11, 12, 12, 10, 20, 17],
-    items.map(i => { const p = portions(i), has = i.portion != null; return [day(date), i.name, i.state, i.section, i.location, i.menu.join(', '), i.qty, i.unit, i.yieldVal, i.yieldVal == null ? '' : i.yieldUnit === '%' ? '%' : `${i.yieldUnit} per ${i.unit}`, i.portion, has ? i.portionUnit : '', p.kind === 'ok' ? p.n : p.kind === 'missing' ? 0 : '', st(p.kind), time(i.updated)]; }));
-  const por = sheet(['Item', 'State', 'Location', 'Menu items', 'Portion size', 'Portion unit', 'Portions', 'Status'], [28, 15, 14, 30, 12, 12, 10, 20],
-    items.filter(i => i.portion != null).map(i => { const p = portions(i); return [i.name, i.state, i.location, i.menu.join(', '), i.portion, i.portionUnit, p.kind === 'ok' ? p.n : p.kind === 'missing' ? 0 : '', st(p.kind)]; }));
+  const master = sheet(['Item', 'Total', 'Unit', 'Places', 'Pack sizes', 'Menu items', 'Yield', 'Yield unit', 'Portion size', 'Portion unit', 'Needs portion size', 'Portions', 'Status', 'Last updated'], [32, 10, 9, 9, 22, 30, 8, 13, 12, 12, 18, 10, 20, 18],
+    byName().map(i => { const p = portions(i); return [i.name, total(i), i.unit, i.lots.length, [...new Set(i.lots.filter(l => l.size).map(packText))].join(', '), i.menu.join(', '), i.yieldVal, i.yieldVal == null ? '' : i.yieldUnit === '%' ? '%' : `${i.yieldUnit} per ${i.unit}`, i.portion, i.portion == null ? '' : i.portionUnit, i.needs ? 'Yes' : 'No', porCell(p), st(p.kind), time(i.updated)]; }));
+  const places = sheet(['Date', 'Item', 'State', 'Section', 'Location', 'Quantity', 'Unit', 'Pack size', 'Pack unit', 'Total', 'Total unit', 'Status'], [12, 32, 15, 15, 14, 10, 9, 10, 10, 10, 11, 12],
+    allLots().map(([i, l]) => [day(date), i.name, l.state, l.section, l.location, l.qty, l.size ? 'pack' : i.unit, l.size, l.size ? l.sizeUnit : '', total(i, [l]), i.unit, l.qty < 0 ? st('pending') : 'OK']));
+  const por = sheet(['Item', 'Total', 'Unit', 'Menu items', 'Portion size', 'Portion unit', 'Portions', 'Status'], [32, 10, 9, 30, 12, 12, 10, 20],
+    byName().filter(i => i.portion != null).map(i => { const p = portions(i); return [i.name, total(i), i.unit, i.menu.join(', '), i.portion, i.portionUnit, porCell(p), st(p.kind)]; }));
+  const sheets = [['Master list', master], ['Stock by place', places], ['Portions', por]];
   const fill = c => `<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/></patternFill></fill>`, ff = (f, b, n = 0) => `<xf numFmtId="${n}" fontId="${f}" fillId="${b}" borderId="0" xfId="0" applyFont="1" applyFill="1" applyNumberFormat="1"/>`;
   const styles = `${X}<styleSheet xmlns="${M}"><numFmts count="2"><numFmt numFmtId="164" formatCode="dd\\ mmm\\ yyyy"/><numFmt numFmtId="165" formatCode="dd\\ mmm\\ yyyy\\ hh:mm"/></numFmts><fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF8A4B00"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFA3231B"/><name val="Calibri"/></font></fonts><fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill('1B2A2F')}${fill('FFE9C2')}${fill('FBE1DE')}</fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6">${ff(0, 0)}${ff(1, 2)}${ff(0, 0, 164)}${ff(0, 0, 165)}${ff(2, 3)}${ff(3, 4)}</cellXfs></styleSheet>`;
   const CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
   return zip([
-    ['[Content_Types].xml', `${X}<Types xmlns="${NS}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${CT}sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${CT}worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="${CT}worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${CT}styles+xml"/></Types>`],
+    ['[Content_Types].xml', `${X}<Types xmlns="${NS}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${CT}sheet.main+xml"/>${sheets.map((x, n) => `<Override PartName="/xl/worksheets/sheet${n + 1}.xml" ContentType="${CT}worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="${CT}styles+xml"/></Types>`],
     ['_rels/.rels', `${X}<Relationships xmlns="${NS}package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
-    ['xl/workbook.xml', `${X}<workbook xmlns="${M}" xmlns:r="${R}"><sheets><sheet name="Inventory" sheetId="1" r:id="rId1"/><sheet name="Portions" sheetId="2" r:id="rId2"/></sheets></workbook>`],
-    ['xl/_rels/workbook.xml.rels', `${X}<Relationships xmlns="${NS}package/2006/relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
-    ['xl/worksheets/sheet1.xml', inv], ['xl/worksheets/sheet2.xml', por], ['xl/styles.xml', styles]]);
+    ['xl/workbook.xml', `${X}<workbook xmlns="${M}" xmlns:r="${R}"><sheets>${sheets.map((x, n) => `<sheet name="${x[0]}" sheetId="${n + 1}" r:id="rId${n + 1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `${X}<Relationships xmlns="${NS}package/2006/relationships">${sheets.map((x, n) => `<Relationship Id="rId${n + 1}" Type="${R}/worksheet" Target="worksheets/sheet${n + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
+    ...sheets.map((x, n) => [`xl/worksheets/sheet${n + 1}.xml`, x[1]]), ['xl/styles.xml', styles]]);
 }
 async function download(blob, name) {
   const file = new File([blob], name, { type: blob.type });
@@ -812,25 +997,27 @@ async function download(blob, name) {
 /* ---------- export and import view ---------- */
 function renderSnap() {
   const n = db.items.length;
-  let h = `<div class="panel"><h2>Export stock</h2><p>The CSV is a dated snapshot you can import again later or on another device. The Excel workbook is for reading and sharing, with a second sheet for portions.</p>
+  let h = `<div class="panel"><h2>Export stock</h2><p>The CSV is a dated snapshot you can import again later or on another device. The Excel workbook is for reading and sharing. It has the master list, stock by place, and portions.</p>
     <div class="line"><div class="f"><label for="xdate">Snapshot date</label><input class="field" type="date" id="xdate" value="${exportDate || ymd()}"></div>
     <button class="btn go" data-act="csv" ${n ? '' : 'disabled'}>Export CSV</button><button class="btn" data-act="xlsx" ${n ? '' : 'disabled'}>Export Excel</button><span class="hint" style="align-self:center">${n ? plural(n, 'item') : 'Add an item first'}</span></div></div>
     <div class="panel"><h2>Import and merge a snapshot</h2>`;
   if (!imp) h += `${impError ? `<div class="note miss" role="alert">${esc(impError)}</div>` : ''}<p>Choose a CSV snapshot. You will see every change before anything is saved.</p><button class="btn go" data-act="pick">Choose CSV</button>`;
   else {
-    const p = plan(imp), nu = p.out.filter(o => o.kind === 'new'), ch = p.out.filter(o => o.kind === 'changed'), same = p.out.length - nu.length - ch.length;
-    const late = imp.mode === 'replace' ? ch.filter(o => ymd(new Date(o.mine.updated)) > imp.date).length : 0;
-    const go = [...nu, ...ch].filter(o => !imp.off.has(o.r.line)).length, probs = [...imp.bad, ...p.skipped];
+    const p = plan(imp), nu = p.out.filter(o => o.kind === 'new'), pl = p.out.filter(o => o.kind === 'place'), ch = p.out.filter(o => o.kind === 'changed'), same = p.out.length - nu.length - pl.length - ch.length;
+    const late = imp.mode === 'replace' ? ch.filter(o => ymd(new Date(o.was.updated)) > imp.date).length : 0;
+    const lotLine = o => [lotAmt(o.it, o.lot), place(o.lot)].filter(Boolean).join(', ');
+    const go = [...nu, ...pl, ...ch].filter(o => !imp.off.has(o.r.line)).length, probs = [...imp.bad, ...p.skipped];
     const li = (o, d) => `<li><label><input type="checkbox" data-act="tick" data-fk="t${o.r.line}" data-line="${o.r.line}" ${imp.off.has(o.r.line) ? '' : 'checked'}><span><b>${esc(o.it.name)}</b><br><span class="d">${esc(d)}</span></span></label></li>`;
     h += `<p>${esc(imp.file)}${imp.dated ? '' : ' has no date, so it is treated as today.'}</p>
       <div class="f" style="max-width:260px;margin-bottom:16px"><label for="idate">Snapshot day</label><select class="field" id="idate" data-fk="idate">${imp.dates.map(d => `<option value="${d}" ${d === imp.date ? 'selected' : ''}>${niceDate(d)} (${imp.days[d].length})</option>`).join('')}</select></div>
-      <fieldset class="modes"><legend>When an item is already in stock</legend>${[['replace', 'Use the snapshot’s details'], ['add', 'Add the snapshot’s quantity to mine'], ['new', 'Keep mine and only bring in new items']].map(([k, t]) => `<label><input type="radio" name="mode" value="${k}" data-fk="m${k}" ${imp.mode === k ? 'checked' : ''}>${t}</label>`).join('')}</fieldset>
-      ${late ? `<div class="note pend">${plural(late, 'item was', 'items were')} changed here after ${niceDate(imp.date)}. The older snapshot will replace those changes unless you untick them.</div>` : ''}
+      <fieldset class="modes"><legend>When an item is already in stock</legend>${[['replace', 'Use the snapshot’s details'], ['add', 'Add the snapshot’s quantity to mine'], ['new', 'Keep mine and only bring in new items and places']].map(([k, t]) => `<label><input type="radio" name="mode" value="${k}" data-fk="m${k}" ${imp.mode === k ? 'checked' : ''}>${t}</label>`).join('')}</fieldset>
+      ${late ? `<div class="note pend">${plural(late, 'entry was', 'entries were')} changed here after ${niceDate(imp.date)}. The older snapshot will replace those changes unless you untick them.</div>` : ''}
       ${probs.length ? `<div class="note miss"><b>${plural(probs.length, 'row')} will be skipped</b><br>${probs.map(esc).join('<br>')}</div>` : ''}
-      ${nu.length ? `<h3>${plural(nu.length, 'new item')}</h3><ul class="plan">${nu.map(o => li(o, [amt(o.it.qty, o.it.unit), o.it.state, o.it.section, o.it.location, { pending: 'pending', missing: 'portion size set to 0' }[portions(o.it).kind]].filter(Boolean).join(', '))).join('')}</ul>` : ''}
-      ${ch.length ? `<h3>${plural(ch.length, 'changed item')}</h3><ul class="plan">${ch.map(o => li(o, o.diff.join('. '))).join('')}</ul>` : ''}
-      <p>${same ? `${plural(same, 'item stays', 'items stay')} the same. ` : ''}${p.left ? `${plural(p.left, 'item')} in your stock ${p.left === 1 ? 'is' : 'are'} not in this snapshot and will be kept.` : ''}</p>
-      <div class="acts"><button class="btn go" data-act="merge" ${go ? '' : 'disabled'}>${go ? `Merge ${plural(go, 'item')}` : 'Nothing to merge'}</button><button class="btn" data-act="cancel">Cancel</button></div>`;
+      ${nu.length ? `<h3>${plural(nu.length, 'new item')}</h3><ul class="plan">${nu.map(o => li(o, [lotLine(o), { pending: 'pending', missing: 'portion size set to 0' }[portions(o.it).kind]].filter(Boolean).join(', '))).join('')}</ul>` : ''}
+      ${pl.length ? `<h3>${plural(pl.length, 'place or pack size', 'places or pack sizes')} added to items already in the list</h3><ul class="plan">${pl.map(o => li(o, lotLine(o))).join('')}</ul>` : ''}
+      ${ch.length ? `<h3>${plural(ch.length, 'changed entry', 'changed entries')}</h3><ul class="plan">${ch.map(o => li(o, o.diff.join('. '))).join('')}</ul>` : ''}
+      <p>${same ? `${plural(same, 'entry stays', 'entries stay')} the same. ` : ''}${p.left ? `${plural(p.left, 'entry', 'entries')} in your stock ${p.left === 1 ? 'is' : 'are'} not in this snapshot and will be kept.` : ''}</p>
+      <div class="acts"><button class="btn go" data-act="merge" ${go ? '' : 'disabled'}>${go ? `Merge ${plural(go, 'entry', 'entries')}` : 'Nothing to merge'}</button><button class="btn" data-act="cancel">Cancel</button></div>`;
   }
   $('#v-snap').innerHTML = h + '</div>';
 }
@@ -846,10 +1033,11 @@ function render() {
   if (fk) $$('[data-fk]').find(e => e.dataset.fk === fk)?.focus();
 }
 const itemOf = el => db.items.find(i => i.id === el.closest('[data-id]')?.dataset.id);
+const lotOf = el => itemOf(el)?.lots.find(l => l.id === el.closest('[data-lot]')?.dataset.lot);
 const ACT = {
   new: () => openForm(), edit: e => openForm(itemOf(e)),
-  inc: e => { const i = itemOf(e); setQty(i, i.qty + 1); },
-  dec: e => { const i = itemOf(e); if (i.qty > 0) setQty(i, Math.max(0, i.qty - 1)); },
+  inc: e => { const i = itemOf(e), l = lotOf(e); setQty(i, l, l.qty + 1); },
+  dec: e => { const i = itemOf(e), l = lotOf(e); if (l.qty > 0) setQty(i, l, Math.max(0, l.qty - 1)); },
   tag: e => { const i = itemOf(e), g = e.closest('.row'); i.needs = !i.needs; i.updated = Date.now(); normalise(i); save(); if (flag) return render(); patchRow(i); $('[data-act=tag]', g)?.focus(); },
   flag: e => { flag = flag === e.dataset.k ? '' : e.dataset.k; render(); },
   count: openCount,
@@ -874,9 +1062,9 @@ document.addEventListener('click', e => {
 $('#install').onclick = ACT.install;
 $('#v-stock').addEventListener('change', e => {
   const a = e.target.dataset.act, it = a && itemOf(e.target);
-  if (a === 'qty') { const n = num(e.target.value); if (Number.isNaN(n)) { toast('Quantity must be a number.'); patchRow(it); } else setQty(it, n ?? 0); }
+  if (a === 'qty') { const n = num(e.target.value); if (Number.isNaN(n)) { toast('Quantity must be a number.'); patchRow(it); } else setQty(it, lotOf(e.target), n ?? 0); }
   else if (a === 'pick') { picked[e.target.checked ? 'add' : 'delete'](it.id); $$('.row').filter(r => r.dataset.id === it.id).forEach(r => $('[data-act=pick]', r).checked = e.target.checked); renderBar(); }
-  else if (a === 'state') { const s = e.target.value; change(`${it.name} is now ${s ? s.toLowerCase() : 'without a state'}`, () => { it.state = s; it.updated = Date.now(); normalise(it); }); }
+  else if (a === 'state') { const s = e.target.value; change(`${it.name} is now ${s ? s.toLowerCase() : 'without a state'}`, () => { lotOf(e.target).state = s; it.updated = Date.now(); tidy(it); }); }
   else if (e.target.id !== 'q') render();
 });
 $('#v-stock').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.act === 'qty') { const all = $$('[data-act=qty]'), n = all[all.indexOf(e.target) + 1]; n ? n.focus() : e.target.blur(); } });
@@ -917,17 +1105,17 @@ async function importFile(f) {
   render();
 }
 function loadSample() {
-  const add = (name, state, qty, unit, section, location, menu, portion, portionUnit, yieldVal, yieldUnit) => db.items.push(normalise({
-    id: newId(), name, state: stateOf(state) ? state : '', qty, unit, section: ensure(db.sections, section), location: ensure(db.locations, location), menu: menu.map(m => ensure(db.menu, m)),
-    portion: portion ?? null, needs: state === 'Semi-finished' || state === 'Cooked', portionUnit: portionUnit || 'g', yieldVal: yieldVal ?? null, yieldUnit: yieldUnit || '%', updated: Date.now() }));
-  add('Chicken thigh', 'Raw', 12, 'kg', 'Meat', 'Freezer', ['Butter chicken']);
-  add('Marinated chicken', 'Semi-finished', 6, 'kg', 'Meat', 'Walk-in', ['Butter chicken'], 180, 'g', 85);
-  add('Makhani gravy', 'Cooked', 8, 'L', 'Sauces', 'Walk-in', ['Butter chicken', 'Paneer makhani'], 150, 'ml');
-  add('Dal makhani', 'Cooked', 3, 'batch', 'Sauces', 'Walk-in', ['Dal makhani'], 200, 'g', 4.5, 'kg');
-  add('Paneer cubes', 'Semi-finished', 4, 'kg', 'Dairy', 'Walk-in', ['Paneer makhani']);
-  add('Sliced onions', 'Processed', 5, 'kg', 'Vegetables', 'Walk-in', []);
-  add('Prawns', 'Semi-finished', 3, 'kg', 'Fish', 'Freezer', [], -120, 'g');
-  add('Basmati rice', 'Raw', 25, 'kg', 'Dry goods', 'Dry store', []);
+  const add = (name, unit, menu, lots, more = {}) => db.items.push(normalise(blankItem({ name, unit, menu: menu.map(m => ensure(db.menu, m)), ...more,
+    lots: lots.map(([state, section, location, qty, size, sizeUnit]) => blankLot({ state: stateOf(state) ? state : '', section: ensure(db.sections, section), location: ensure(db.locations, location), qty, size: size ?? null, sizeUnit: sizeUnit || '' })) })));
+  add('Chicken thigh', 'kg', ['Butter chicken'], [['Raw', 'Meat', 'Freezer', 12], ['Raw', 'Meat', 'Walk-in', 3]]);
+  add('Milk', 'L', [], [['Raw', 'Dairy', 'Walk-in', 6, 1, 'L'], ['Raw', 'Dairy', 'Walk-in', 10, 500, 'ml'], ['Raw', 'Sauces', 'Walk-in', 2, 1, 'L']]);
+  add('Marinated chicken', 'kg', ['Butter chicken'], [['Semi-finished', 'Meat', 'Walk-in', 6]], { needs: true, portion: 180, yieldVal: 85 });
+  add('Makhani gravy', 'L', ['Butter chicken', 'Paneer makhani'], [['Cooked', 'Sauces', 'Walk-in', 8]], { needs: true, portion: 150, portionUnit: 'ml' });
+  add('Dal makhani', 'batch', ['Dal makhani'], [['Cooked', 'Sauces', 'Walk-in', 3]], { needs: true, portion: 200, yieldVal: 4.5, yieldUnit: 'kg' });
+  add('Paneer cubes', 'kg', ['Paneer makhani'], [['Semi-finished', 'Dairy', 'Walk-in', 4]], { needs: true });
+  add('Sliced onions', 'kg', [], [['Processed', 'Vegetables', 'Walk-in', 5]]);
+  add('Prawns', 'kg', [], [['Semi-finished', 'Fish', 'Freezer', 3]], { needs: true, portion: -120 });
+  add('Basmati rice', 'kg', [], [['Raw', 'Dry goods', 'Dry store', 25]]);
 }
 
 /* ---------- install check: says what is stopping an install ---------- */
@@ -952,6 +1140,7 @@ async function checkInstall() {
 
 /* ---------- start ---------- */
 load(); render(); checkInstall();
+if (combined) toast(`${plural(combined, 'repeated entry was', 'repeated entries were')} combined into the master list.`);
 addEventListener('storage', e => { if (e.key === KEY) { load(); if (!$('#dlg').open) render(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && +$('#day').dataset.d !== new Date().getDay()) render(); });
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; render(); });
