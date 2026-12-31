@@ -7,8 +7,8 @@
 <meta name="description" content="Kitchen inventory with portions, storage locations and dated snapshots.">
 <meta name="theme-color" content="#1B2A2F">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="Kitchen Stock">
 <style>
 :root{
@@ -97,7 +97,7 @@ input[type=checkbox],input[type=radio]{width:20px;height:20px;accent-color:var(-
 .modes legend{font-weight:600;margin-bottom:4px;padding:0}
 .modes label{display:flex;gap:10px;align-items:center;min-height:40px}
 .note{padding:10px 14px;margin-bottom:14px;max-width:70ch}
-.note.pend{background:var(--warn-bg);color:#5C3200}.note.miss{background:var(--bad-bg);color:#7A1812}
+.note.good{background:#DDEFE3;color:#1D5533}.note.pend{background:var(--warn-bg);color:#5C3200}.note.miss{background:var(--bad-bg);color:#7A1812}
 .plan{margin:6px 0 18px;border-top:1px solid var(--steel-2)}
 .plan li{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--steel-2)}
 .plan label{display:flex;gap:12px;flex:1;min-width:0;cursor:pointer}
@@ -420,7 +420,8 @@ function renderSetup() {
       <button class="btn rm" data-act="del" aria-label="Remove ${esc(n)}">Remove</button></li>`;
   }).join('')}</ul><form class="add"><input class="field" name="n" data-fk="add${k}" placeholder="New ${L.one}" aria-label="New ${L.one}" autocomplete="off"><button class="btn">Add</button></form></div>`).join('')}</div>
   <div class="panel"><h2>${alone ? 'Installed' : 'Install on this device'}</h2>
-    ${alone ? '' : installEvt ? '<p>Adds Kitchen Stock to your home screen or desktop, in its own window.</p><p><button class="btn go" data-act="install">Install app</button></p>' : '<p>On iPhone or iPad, open this page in Safari, tap Share, then Add to Home Screen. On Android or a computer, use Install app in the Chrome or Edge menu.</p>'}
+    ${alone ? '' : installEvt ? '<p>Adds Kitchen Stock to your home screen or desktop, in its own window.</p><p><button class="btn go" data-act="install">Install app</button></p>' : '<p>On iPhone or iPad, open this page in Safari, tap Share, then Add to Home Screen. On Android, open the Chrome menu, tap Add to Home screen, then Install. On a computer, use Install app in the Chrome or Edge menu.</p>'}
+    ${alone || !check ? '' : check.length ? `<div class="note miss"><b>This can't be installed yet</b><br>${check.map(esc).join('<br>')}</div>` : '<div class="note good">Install check passed. All the files the app needs are on the site.</div>'}
     <p>${swReady ? 'Ready to work offline. ' : ''}Stock is saved only in this browser on this device. Export a CSV to back it up or move it to another device.</p>
     <button class="btn rm" data-act="wipe" ${db.items.length ? '' : 'disabled'}>Remove all items</button></div>`;
 }
@@ -719,8 +720,28 @@ function loadSample() {
   add('Basmati rice', 'Raw', 25, 'kg', 'Dry goods', 'Dry store', []);
 }
 
+/* ---------- install check: says what is stopping an install ---------- */
+let check = null;
+async function checkInstall() {
+  const out = [], ua = navigator.userAgent;
+  if (!isSecureContext || !location.protocol.startsWith('http')) out.push('Open the app from its https:// address. It cannot be installed from a file on this device.');
+  else if (/; wv\)|FBAN|FBAV|Instagram|Line\//.test(ua)) out.push('This page is open inside another app. Open the same address in Chrome.');
+  else if (!navigator.onLine) return;
+  else {
+    const get = f => fetch(f + '?check=' + Date.now(), { cache: 'no-store' });
+    const need = ['sw.js', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
+    try {
+      const r = await get('manifest.webmanifest');
+      if (!r.ok) need.unshift('manifest.webmanifest'); else await r.json().catch(() => out.push('manifest.webmanifest is damaged. Upload it again.'));
+      const bad = (await Promise.all(need.map(async f => (await get(f)).ok ? '' : f))).filter(Boolean);
+      if (bad.length) out.push(`Missing from the site: ${bad.join(', ')}. Upload ${bad.length === 1 ? 'it' : 'them'} next to index.html, not inside a folder.`);
+    } catch (e) { return; }
+  }
+  check = out; if (view === 'setup' && !document.activeElement?.matches('input')) render();
+}
+
 /* ---------- start ---------- */
-load(); render();
+load(); render(); checkInstall();
 addEventListener('storage', e => { if (e.key === KEY) { load(); if (!$('#dlg').open) render(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && +$('#day').dataset.d !== new Date().getDay()) render(); });
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; render(); });
